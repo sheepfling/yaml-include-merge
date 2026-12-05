@@ -157,10 +157,9 @@ loader = YamlConfigLoader(
 )
 ```
 
-`IncludeLimits.generous()` permits 64 include levels, 8,192 file reads, 64 MiB per
-file, 512 MiB total included bytes, and 1,000,000 glob steps. `JsonPathLimits.generous()`
-permits 64 KiB queries, 64 MiB serialized input and output, 1,000,000 input nodes,
-depth 256, 100,000 matches, and a 10-second worker deadline.
+Both profiles raise their respective finite budgets for trusted large inputs.
+Inspect the returned options objects to see the effective values for your
+installed version. No resource checks are disabled.
 
 Each call creates a fresh profile; neither changes package or process-wide defaults.
 Use these conveniences for trusted larger configurations and tune individual fields if

@@ -22,11 +22,11 @@ from yaml.constructor import ConstructorError
 from yaml.resolver import BaseResolver
 
 from ._compat import _TypeVar
+from ._glob import expand_include_glob
 from ._include_errors import IncludeRouteFrame, get_include_route
 from ._include_errors import attach_include_route as _attach_include_route
 from ._include_errors import include_error as _include_error
-from ._include_many import construct_include_many
-from ._include_specs import IncludeSpec, parse_include_spec
+from ._include_specs import IncludeSpec, parse_include_spec, parse_many_include_spec
 from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits, select_jsonpath
 from ._overlays import DELETE as _DELETE
 from ._overlays import ReplaceMarker as _ReplaceMarker
@@ -350,8 +350,91 @@ class IncludeLoader(SafeLoader):
         if isinstance(node, MappingNode) and any(
             isinstance(key, ScalarNode) and key.value == "sources" for key, _ in node.value
         ):
-            return construct_include_many(loader, node)
+            return loader._include_many(node)
         return loader._include(node)
+
+    def _include_many(self, node: Node) -> list[object]:
+        """Return one completed selected value per source in deterministic order."""
+        frame = self._route_frame(node, tag=INCLUDE_TAG)
+        route = (*self.include_route, frame)
+        try:
+            spec = parse_many_include_spec(node)
+            # Validate all names and resolver capabilities before any source is opened.
+            for source in spec.sources:
+                frame = self._route_frame(source.node, tag=INCLUDE_TAG)
+                route = (*self.include_route, frame)
+                validate_include_name(source.path, allow_absolute=self.allow_absolute_includes)
+                if source.glob and type(self.include_resolver) is not FileSystemIncludeResolver:
+                    raise ValueError("include globs require the standard filesystem resolver; no fallback is performed")
+
+            def step() -> None:
+                self.budget.glob_steps += 1
+                maximum = self.budget.max_glob_steps
+                if maximum is not None and self.budget.glob_steps > maximum:
+                    raise ValueError(
+                        "maximum glob traversal steps exceeded; "
+                        f"max_glob_steps={maximum}, observed={self.budget.glob_steps}, "
+                        "cumulative across all globs in this top-level load; "
+                        "raise include_limits.max_glob_steps for trusted inputs"
+                    )
+
+            results: list[object] = []
+            for source in spec.sources:
+                frame = self._route_frame(source.node, tag=INCLUDE_TAG)
+                route = (*self.include_route, frame)
+                resolved_sources: tuple[ResolvedInclude | None, ...]
+                if source.glob:
+                    remaining = (
+                        None
+                        if self.budget.max_include_files is None
+                        else max(0, self.budget.max_include_files - self.budget.include_files)
+                    )
+                    matches = expand_include_glob(
+                        IncludeRequest(
+                            name=source.path,
+                            including=self.source,
+                            search_paths=self.search_paths,
+                            allowed_roots=self.allowed_roots,
+                            include_search=self.include_search,
+                        ),
+                        step=step,
+                        max_matches=remaining,
+                    )
+                    files: list[ResolvedInclude] = []
+                    for path in matches:
+                        canonical = path.resolve(strict=True)
+                        files.append(ResolvedInclude(FileSource(canonical), lambda path=canonical: path.open("rb")))
+                    resolved_sources = tuple(files)
+                else:
+                    resolved_sources = (None,)
+                for resolved in resolved_sources:
+                    value = self._include(
+                        source.node,
+                        tag_override=INCLUDE_TAG,
+                        provided_spec=IncludeSpec(
+                            source.path,
+                            json_pointer=spec.json_pointer,
+                            json_path=spec.json_path,
+                            all_documents=spec.all_documents,
+                        ),
+                        resolved_override=resolved,
+                    )
+                    results.append(value)
+            frame = self._route_frame(node, tag=INCLUDE_TAG)
+            self._include_routes_by_node[node] = (
+                *self.include_route,
+                frame._replace(requested_path="<multiple sources>"),
+            )
+            return results
+        except yaml.YAMLError:
+            # Each individual include already has its exact source route.
+            raise
+        except (OSError, ValueError, RuntimeError) as exc:
+            try:
+                _include_error(node, str(exc), exc, tag=INCLUDE_TAG)
+            except yaml.YAMLError as error:
+                _attach_include_route(error, route)
+                raise
 
     @staticmethod
     def _construct_include_table(loader: IncludeLoader, node: Node) -> object:

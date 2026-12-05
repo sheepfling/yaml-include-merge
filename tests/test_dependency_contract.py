@@ -20,7 +20,7 @@ def test_jsonpath_is_a_required_strict_dependency_not_an_extra() -> None:
     engine = engines[0]
     assert engine.marker is None
     assert engine.extras == {"strict"}
-    assert "2.2.2" in engine.specifier
+    assert "2.3.0" in engine.specifier
     assert "3.0" not in engine.specifier
     extras = cast(dict[str, object], project["optional-dependencies"])
     assert "jsonpath" not in extras

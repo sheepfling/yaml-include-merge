@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import cast
+from typing import Final, cast
 
-_BAD_POINTER_ESCAPE = re.compile(r"~(?![01])")
-_ARRAY_INDEX = re.compile(r"(?:0|[1-9][0-9]*)\Z")
+_BAD_POINTER_ESCAPE: Final = re.compile(r"~(?![01])")
+_ARRAY_INDEX: Final = re.compile(r"(?:0|[1-9][0-9]*)\Z")
 
 
 def _pointer_tokens(pointer: str) -> tuple[str, ...]:

@@ -51,10 +51,9 @@ class _EnvironmentFactory(Protocol):
 def _evaluate(query: str, document: str, max_matches: int, max_output_bytes: int) -> bytes:
     """Evaluate a query and serialize its complete, size-limited nodelist."""
     engine = importlib.import_module("jsonpath")
-    # Required strict dependencies supply RFC 9485 validation and matching.
+    # python-jsonpath 2.3 owns RFC 9485 validation; its strict extra supplies regex.
     # Fail on an incomplete installation rather than changing regex semantics.
     importlib.import_module("regex")
-    importlib.import_module("iregexp_check")
     factory = cast(_EnvironmentFactory, engine.JSONPathEnvironment)
     compiled = factory(strict=True).compile(query)
     output = BytesIO()

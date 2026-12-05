@@ -28,7 +28,6 @@ def _load_stream(content: str, query: str, *, many: bool, recursive: bool = True
 def _require_engine() -> None:
     importlib.import_module("jsonpath")
     importlib.import_module("regex")
-    importlib.import_module("iregexp_check")
 
 
 @pytest.mark.parametrize("many", [False, True])

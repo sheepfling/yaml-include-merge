@@ -19,11 +19,13 @@ from yaml_compose import (
 )
 
 
-def test_public_route_identity_and_pickle_address_survive_internal_extraction() -> None:
+def test_public_route_identity_and_legacy_pickle_reference_survive_internal_extraction() -> None:
     assert IncludeRouteFrame is loader.IncludeRouteFrame is _include_errors.IncludeRouteFrame
     assert get_include_route is loader.get_include_route is _include_errors.get_include_route
     frame = IncludeRouteFrame("source", 1, 2, "!include", "data.yaml", None)
-    assert frame.__class__.__module__ == "yaml_compose.loader"
+    assert frame.__class__.__module__ == _include_errors.__name__
+    # Reading an older pickle still finds the class through the loader alias.
+    assert pickle.loads(b"cyaml_compose.loader\nIncludeRouteFrame\n.") is IncludeRouteFrame
     assert pickle.loads(pickle.dumps(frame)) == frame
 
 

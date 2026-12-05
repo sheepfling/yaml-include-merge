@@ -272,7 +272,7 @@ def test_worker_calls_strict_engine_and_preserves_duplicate_matches(monkeypatch:
     seen: list[object] = []
     _fake_engine(monkeypatch, ["null", "null", None], seen)
     assert _jsonpath_worker._evaluate("$", '"null"', 3, 20) == b'["null","null",null]'
-    assert seen == ["jsonpath", "regex", "iregexp_check", True, "$", '"null"']
+    assert seen == ["jsonpath", "regex", True, "$", '"null"']
 
 
 @pytest.mark.parametrize(
@@ -287,7 +287,7 @@ def test_worker_limits_before_retaining_complete_output(
         _jsonpath_worker._evaluate("$", "null", matches, output)
 
 
-@pytest.mark.parametrize("missing", ["jsonpath", "regex", "iregexp_check"])
+@pytest.mark.parametrize("missing", ["jsonpath", "regex"])
 def test_incomplete_installation_fails_without_regex_fallback(monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
     def import_module(name: str) -> ModuleType:
         if name == missing:
@@ -325,7 +325,6 @@ def test_worker_main_protocol_handles_success_and_failure(
 def _require_engine() -> None:
     importlib.import_module("jsonpath")
     importlib.import_module("regex")
-    importlib.import_module("iregexp_check")
 
 
 @pytest.mark.parametrize(

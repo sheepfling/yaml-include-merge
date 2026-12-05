@@ -104,7 +104,13 @@ def _all_documents(options: dict[_OptionName, Node]) -> bool:
     return documents == "all"
 
 
-def _json_selectors(options: dict[_OptionName, Node]) -> tuple[str | None, str | None]:
+@dataclass(frozen=True, slots=True)
+class _JsonSelectors:
+    json_pointer: str | None
+    json_path: str | None
+
+
+def _json_selectors(options: dict[_OptionName, Node]) -> _JsonSelectors:
     """Validate the same selector contract for single and collected sources."""
     if "json_pointer" in options and "json_path" in options:
         raise ValueError("json_pointer and json_path are mutually exclusive")
@@ -112,7 +118,7 @@ def _json_selectors(options: dict[_OptionName, Node]) -> tuple[str | None, str |
     if pointer is not None:
         validate_json_pointer(pointer)
     query = _string(options["json_path"], name="json_path") if "json_path" in options else None
-    return pointer, query
+    return _JsonSelectors(json_pointer=pointer, json_path=query)
 
 
 def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
@@ -157,8 +163,10 @@ def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
                 raise ValueError("lines.end must be greater than or equal to lines.start")
         return IncludeSpec(path, encoding=encoding, line_start=start, line_end=end, select_lines="lines" in options)
 
-    pointer, query = _json_selectors(options)
-    return IncludeSpec(path, json_pointer=pointer, json_path=query, all_documents=all_documents)
+    selectors = _json_selectors(options)
+    return IncludeSpec(
+        path, json_pointer=selectors.json_pointer, json_path=selectors.json_path, all_documents=all_documents,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,5 +214,7 @@ def parse_many_include_spec(node: Node) -> ManyIncludeSpec:
         else:
             sources.append(ManySource(_string(entry, name="path"), False, entry))
     all_documents = _all_documents(options)
-    pointer, query = _json_selectors(options)
-    return ManyIncludeSpec(tuple(sources), all_documents, pointer, query)
+    selectors = _json_selectors(options)
+    return ManyIncludeSpec(
+        tuple(sources), all_documents, json_pointer=selectors.json_pointer, json_path=selectors.json_path,
+    )

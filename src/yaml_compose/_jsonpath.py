@@ -45,9 +45,8 @@ class JsonPathLimits:
     def generous(cls) -> JsonPathLimits:
         """Return finite enlarged query budgets for trusted, larger inputs.
 
-        Allow 64 KiB queries, 64 MiB input/output, one million input nodes,
-        depth 256, 100000 matches, and a ten-second worker deadline.
         This changes neither defaults nor the absence of a memory sandbox.
+        Inspect the returned profile for its effective bounds.
         """
         return cls(
             max_query_bytes=64 * 1024,

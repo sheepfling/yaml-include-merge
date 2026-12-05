@@ -27,10 +27,6 @@ class IncludeRouteFrame(NamedTuple):
     resolved_source: str | None
 
 
-# Preserve the public import/pickle address despite the internal extraction.
-IncludeRouteFrame.__module__ = "yaml_compose.loader"
-
-
 def render_include_route(route: tuple[IncludeRouteFrame, ...]) -> str:
     """Render a route once, from the root document toward the failure."""
     lines = ["Include route (outermost first):"]
