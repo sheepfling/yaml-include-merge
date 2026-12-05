@@ -78,3 +78,12 @@ def test_dump_mixed_json_and_csv_includes(tmp_path: Path) -> None:
         "rows": [["name", "count"], ["row", "02"]],
         "label": csv_name,
     }
+
+
+@pytest.mark.parametrize("value", [{"x": 1}, "ordinary", None])
+def test_dump_preserves_literal_merge_keys(tmp_path: Path, value: object) -> None:
+    path = tmp_path / "literal.yaml"
+    document = {"<<<": value, "<<": "literal shallow key", "nested": [{"<<<": value}]}
+    dump(document, path)
+    assert load_yaml_file(path) == document
+    assert "'<<<':" in path.read_text(encoding="utf-8")

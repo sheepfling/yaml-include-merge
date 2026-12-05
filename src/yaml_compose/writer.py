@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from yaml import SafeDumper, ScalarNode
 from yaml import dump as _yaml_dump
 
-from .tags import COMPOSE_LOADER_TAG, INCLUDE_TABLE_TAG, INCLUDE_TAG, LOADER_DIRECTIVE
+from .tags import COMPOSE_LOADER_TAG, DEEP_MERGE_KEY, INCLUDE_TABLE_TAG, INCLUDE_TAG, LOADER_DIRECTIVE
 
 __all__ = ("Include", "IncludeTable", "dump")
 
@@ -51,6 +51,15 @@ def _represent_include_table(_dumper: SafeDumper, value: IncludeTable) -> Scalar
     return ScalarNode(INCLUDE_TABLE_TAG, value.path)
 
 
+def _represent_literal_string(dumper: SafeDumper, value: str) -> ScalarNode:
+    node = dumper.represent_str(value)
+    if value == DEEP_MERGE_KEY:
+        # A plain <<< key is an instruction under the compose loader.
+        node.style = "'"
+    return node
+
+
+_ComposeDumper.add_representer(str, _represent_literal_string)
 _ComposeDumper.add_representer(Include, _represent_include)
 _ComposeDumper.add_representer(IncludeTable, _represent_include_table)
 
