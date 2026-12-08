@@ -194,17 +194,22 @@ def test_merge_source_list_gives_earlier_sources_precedence(test_path: Path) -> 
     }
 
 
-def test_ordinary_yaml_merge_list_keeps_pyyaml_precedence(test_path: Path) -> None:
+@pytest.mark.parametrize("key", ["x", "flavor"])
+def test_ordinary_yaml_merge_list_keeps_pyyaml_precedence(test_path: Path, key: str) -> None:
     config = write_yaml(
         test_path,
         "ordinary.yaml",
-        "first: &first {flavor: first}\nlater: &later {flavor: later}\nmerged: {<<: [*first, *later]}\n",
+        f"first: &first {{{key}: first}}\n"
+        f"later: &later {{{key}: later}}\n"
+        "merged: &merged {<<: [*first, *later], extra: inherited}\n"
+        f"local: {{{key}: local, <<: [*merged, *later]}}\n",
     )
 
     assert load_yaml_file(config) == {
-        "first": {"flavor": "first"},
-        "later": {"flavor": "later"},
-        "merged": {"flavor": "first"},
+        "first": {key: "first"},
+        "later": {key: "later"},
+        "merged": {key: "first", "extra": "inherited"},
+        "local": {key: "local", "extra": "inherited"},
     }
 
 
