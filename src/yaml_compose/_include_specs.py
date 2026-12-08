@@ -165,7 +165,10 @@ def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
 
     selectors = _json_selectors(options)
     return IncludeSpec(
-        path, json_pointer=selectors.json_pointer, json_path=selectors.json_path, all_documents=all_documents,
+        path,
+        json_pointer=selectors.json_pointer,
+        json_path=selectors.json_path,
+        all_documents=all_documents,
     )
 
 
@@ -216,5 +219,8 @@ def parse_many_include_spec(node: Node) -> ManyIncludeSpec:
     all_documents = _all_documents(options)
     selectors = _json_selectors(options)
     return ManyIncludeSpec(
-        tuple(sources), all_documents, json_pointer=selectors.json_pointer, json_path=selectors.json_path,
+        tuple(sources),
+        all_documents,
+        json_pointer=selectors.json_pointer,
+        json_path=selectors.json_path,
     )

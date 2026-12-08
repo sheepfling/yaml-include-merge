@@ -54,20 +54,22 @@ row skipping is implied. The Python result is printed rather than forced into JS
 remain visibly distinct from text:
 
 ```python
-{'pointer': 'api',
- 'names': ['api', 'worker'],
- 'no_matches': [],
- 'settings': [{'name': 'base'}, {'name': 'local'}, {'name': 'east'}, {'name': 'west'}],
- 'one_document': [{'settings': {'name': 'base'}}],
- 'second_document': 'finished',
- 'recent_documents': [{'event': 'finished'}],
- 'whole_stream': [[{'event': 'started'}, {'event': 'finished'}]],
- 'per_file_streams': [[{'event': 'finished'}], [{'event': 'finished'}]],
- 'text_from_second': 'second\nthird\n',
- 'text_through_second': 'first\nsecond\n',
- 'raw_after_two': b'CDEF',
- 'raw_first_two': b'AB',
- 'table': [['name', 'count'], ['Ada', '02']]}
+{
+    "pointer": "api",
+    "names": ["api", "worker"],
+    "no_matches": [],
+    "settings": [{"name": "base"}, {"name": "local"}, {"name": "east"}, {"name": "west"}],
+    "one_document": [{"settings": {"name": "base"}}],
+    "second_document": "finished",
+    "recent_documents": [{"event": "finished"}],
+    "whole_stream": [[{"event": "started"}, {"event": "finished"}]],
+    "per_file_streams": [[{"event": "finished"}], [{"event": "finished"}]],
+    "text_from_second": "second\nthird\n",
+    "text_through_second": "first\nsecond\n",
+    "raw_after_two": b"CDEF",
+    "raw_first_two": b"AB",
+    "table": [["name", "count"], ["Ada", "02"]],
+}
 ```
 
 [Exact-output and runner tests](../tests/test_selection_example.py) check this result and the
@@ -602,9 +604,7 @@ loader = YamlConfigLoader(
         {
             "configs/shared/base.yaml": "service:\n  host: localhost\n  port: 8000\n",
             "configs/environments/production.yaml": (
-                "%LOADER YamlCompose\n---\n"
-                "<<<: !include ../shared/base.yaml\n"
-                "service:\n  port: 8081\n"
+                "%LOADER YamlCompose\n---\n<<<: !include ../shared/base.yaml\nservice:\n  port: 8081\n"
             ),
         },
     ),

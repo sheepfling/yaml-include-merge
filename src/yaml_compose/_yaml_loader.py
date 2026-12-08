@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from typing import Protocol, TypeVar, cast
 
-from yaml import FullLoader, Loader, MappingNode, Node, SafeLoader, ScalarNode, UnsafeLoader
+from yaml import FullLoader, Loader, MappingNode, Node, SafeLoader, ScalarNode, SequenceNode, UnsafeLoader
 from yaml.constructor import ConstructorError
 
 from .tags import (
@@ -38,6 +38,52 @@ class UniqueKeySafeLoader(SafeLoader):
     @staticmethod
     def _is_merge_key(node: Node) -> bool:
         return isinstance(node, ScalarNode) and node.tag == MERGE_TAG and node.value == MERGE_KEY
+
+    def flatten_mapping(self, node: MappingNode) -> None:
+        """Normalize YAML merge keys with earlier sources winning on every PyYAML 6.x."""
+        inherited: list[tuple[Node, Node]] = []
+        index = 0
+        while index < len(node.value):
+            key_node, value_node = node.value[index]
+            if key_node.tag != MERGE_TAG:
+                if key_node.tag == "tag:yaml.org,2002:value":
+                    key_node.tag = "tag:yaml.org,2002:str"
+                index += 1
+                continue
+
+            # Remove the directive before descending into aliases to retain
+            # PyYAML's behavior when a mapping refers back to itself.
+            del node.value[index]
+            sources: list[MappingNode]
+            if isinstance(value_node, MappingNode):
+                sources = [value_node]
+            elif isinstance(value_node, SequenceNode):
+                sources = []
+                for source in value_node.value:
+                    if not isinstance(source, MappingNode):
+                        raise ConstructorError(
+                            "while constructing a mapping",
+                            node.start_mark,
+                            f"expected a mapping for merging, but found {source.id}",
+                            source.start_mark,
+                        )
+                    sources.append(source)
+            else:
+                raise ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    f"expected a mapping or list of mappings for merging, but found {value_node.id}",
+                    value_node.start_mark,
+                )
+
+            for source in reversed(sources):
+                self.flatten_mapping(source)
+                inherited.extend(source.value)
+
+        # The constructor overwrites duplicate keys by value, not identity.
+        # Put higher-priority sources later, and explicit pairs last.
+        if inherited:
+            node.value[:0] = inherited
 
     # opaque-boundary: PyYAML mappings can contain arbitrary hashable keys and values.
     def construct_mapping(self, node: MappingNode, deep: bool = False) -> dict[Hashable, object]:
