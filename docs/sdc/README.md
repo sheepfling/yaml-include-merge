@@ -1,6 +1,6 @@
 # yaml-compose
 
-Language specification · Draft 2
+Language specification · Draft 3
 
 yaml-compose combines YAML documents into typed values. This specification and its
 [lexical rules and limits](rules.md) define the language. Implementations and tests follow them.
@@ -37,7 +37,8 @@ Anchors belong to one document. Aliases reuse the completed value without repeat
 ## S3. Composition
 
 Allow one merge per mapping. Its operand is a mapping expression or a YAML sequence
-of mapping expressions. Quoted string keys are literal.
+of mapping expressions. `!deep-merge '<<<'` is equivalent to plain `<<<`, just as `!!merge '<<'`
+is equivalent to plain `<<`. Quoted string keys without merge tags are literal.
 
 **Locals win, then earlier sources.** Evaluate entries in source order. Starting with an
 empty map, apply sources last to first, then locals. Leave inputs unchanged.
@@ -104,6 +105,7 @@ load without partial results. Report the source, location and include route wher
 Write one document or an ordered stream as UTF-8. Emit one compose header per nonempty
 stream and `---` before each document. An empty stream writes zero bytes. Validate and serialize before
 opening the destination. Preserve literal keys, types and include expressions.
+Emit explicit deep merge keys as `!deep-merge '<<<'`. Quote literal `<<<` keys.
 Never resolve references while writing. Reading written values must recover their types
 and contents. Reading written manifests evaluates their expressions.
 

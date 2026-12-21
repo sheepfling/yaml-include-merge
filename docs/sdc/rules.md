@@ -1,6 +1,6 @@
 # Lexical rules and limits
 
-Part of the [yaml-compose specification](README.md), Draft 2.
+Part of the [yaml-compose specification](README.md), Draft 3.
 
 ## S1–S2. YAML
 
@@ -25,6 +25,9 @@ Honor `!!str`, `!!null`, `!!bool`, `!!int`, `!!float` and whitespace-tolerant ba
 ## S3–S5. Expressions
 
 Recognize merge-tagged `<<` (including explicit `!!merge`) and plain string `<<<`.
+The local tag `!deep-merge` requires a scalar mapping key whose text is exactly `<<<`,
+regardless of quoting. Reject `!!deep-merge`, other payloads and other placements.
+A merge source list requires the standard sequence tag, implicit or explicit.
 A list-valued include stays one expression. Replace and spread wrappers take exactly one item.
 
 Paths, patterns, encodings and queries require nonempty strings. Scalar paths use literal

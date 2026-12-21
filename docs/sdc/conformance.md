@@ -33,11 +33,11 @@ no extra type wrappers.
 
 ## Evidence
 
-The suite has 67 expected values and 30 rejections. Rejection alone does not establish
+The suite has 68 expected values and 35 rejections. Rejection alone does not establish
 diagnostic priority or verify resource cleanup.
 
 S/D/C 0.8 contributed 34 shared cases from `portable-v1.json` and 31 adapted cases from
-`selection-v1.json`. The remaining 32 begin at `dispatch-tag`.
+`selection-v1.json`. The remaining 38 begin at `dispatch-tag`.
 
 The [Python adapter](../../tests/test_specification.py) runs with
 `python -m pytest -q tests/test_specification.py`.

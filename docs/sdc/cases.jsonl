@@ -95,3 +95,9 @@
 {"id":"no-match","mode":"compose","document":"!include {sources: [{glob: \"*.absent\"}]}","reject":true}
 {"id":"write-stream","mode":"dispatch","document":"","all":true,"emit":[{"path":"a.yaml","documents":"all","json_pointer":"/1"},{"path":"a.yaml","documents":"all","json_path":"$[:]"}],"files":{"a.yaml":"1\n---\n2","b.yaml":"3\n---\n4"},"expect":{"kind":"list","value":[{"kind":"int","value":"2"},{"kind":"list","value":[{"kind":"int","value":"1"},{"kind":"int","value":"2"}]}]}}
 {"id":"write-empty","mode":"dispatch","document":"","all":true,"emit":[],"expect":{"kind":"list","value":[]}}
+{"id":"deep-tag","mode":"compose","document":"!deep-merge '<<<': {a: {x: 1}}\na: {y: 2}","expect":{"kind":"map","value":[["a",{"kind":"map","value":[["x",{"kind":"int","value":"1"}],["y",{"kind":"int","value":"2"}]]}]]}}
+{"id":"deep-tag-namespace","mode":"compose","document":"!!deep-merge '<<<': {}","reject":true}
+{"id":"deep-tag-payload","mode":"compose","document":"!deep-merge other: {}","reject":true}
+{"id":"deep-tag-value","mode":"compose","document":"a: !deep-merge '<<<'","reject":true}
+{"id":"deep-tag-duplicate","mode":"compose","document":"<<<: {}\n!deep-merge '<<<': {}","reject":true}
+{"id":"deep-tag-ordinary","mode":"dispatch","document":"!deep-merge '<<<': {}","reject":true}
