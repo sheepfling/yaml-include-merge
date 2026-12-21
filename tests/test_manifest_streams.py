@@ -99,7 +99,7 @@ def test_document_boundaries(header: str) -> None:
         Include("a", json_pointer="/x", json_path="$"),
         Include("a", json_pointer="bad"),
         Include(sources=[]),
-        Include(sources=[{"glob": "C:/bad/*"}]),
+        Include(sources=[{"glob": "C:bad/*"}]),
         Include(sources=[{"glob": "*", "path": "a"}]),
         IncludeRaw("a", offset=-1),
         IncludeRaw("a", length=True),

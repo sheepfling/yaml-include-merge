@@ -54,7 +54,15 @@ def test_specification(case: dict[str, Any], tmp_path: Path) -> None:
             payload.encode("utf-8") if isinstance(payload, str) else base64.b64decode(payload["base64"], validate=True)
         )
     if "emit" in case:
-        dump_all((Include(**options) for options in case["emit"]), root)
+        dump_all(
+            (Include(**options) for options in case["emit"]),
+            root,
+            path_mode=case.get("path_mode", "preserve"),
+            source_root=tmp_path / case["source_root"] if "source_root" in case else None,
+        )
+        if "emitted_paths" in case:
+            paths = yaml.load_all(root.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+            assert list(paths) == [name.replace("{root}", tmp_path.as_posix()) for name in case["emitted_paths"]]
     else:
         root.write_bytes(case["document"].encode("utf-8"))
     read = load_yaml_file_all if case.get("all", False) else load_yaml_file

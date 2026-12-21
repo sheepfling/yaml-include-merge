@@ -66,7 +66,7 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, dump, dump_all
+from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, WriterPathMode, dump, dump_all
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
@@ -121,6 +121,7 @@ __all__ = (
     "ResolvedInclude",
     "UnknownFormatError",
     "UnsetType",
+    "WriterPathMode",
     "YamlConfigLoader",
     "YamlIncludeError",
     "YamlType",

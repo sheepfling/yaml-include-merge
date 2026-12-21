@@ -2,10 +2,12 @@
 
 ## 0.1.2 (unreleased)
 
+- Accept native absolute paths in include markers. `dump` and `dump_all` preserve paths
+  by default or convert them to relative or absolute paths using an optional `source_root`.
 - Accept `!deep-merge '<<<'` as the explicit form of `<<<` in compose mode.
   Use `DeepMerge()` as a writer key. Quoted string keys remain literal.
   Reject unexpected tags on merge source lists instead of silently discarding them.
-- Write manifests with `dump` and `dump_all`. Use `Include` with a relative path or ordered
+- Write manifests with `dump` and `dump_all`. Use `Include` with a path or ordered
   sources, document mode and selectors. `IncludeText`, `IncludeRaw` and `IncludeTable` emit
   the corresponding tags. Writing a manifest never opens its referenced files.
 - Read complete YAML streams with `load_yaml_all` and `load_yaml_file_all`, or

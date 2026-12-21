@@ -181,7 +181,7 @@ service:
   port: 443
 ```
 
-Use an explicit marker for literal relative includes; ordinary strings remain ordinary YAML values.
+Use an explicit marker for literal includes; ordinary strings remain ordinary YAML values.
 
 ```python
 from yaml_compose import Include, dump
@@ -204,7 +204,7 @@ from yaml_compose import Include, IncludeTable, dump
 dump({"settings": Include("settings.json"), "rows": IncludeTable("data.csv")}, "manifest.yaml")
 ```
 
-Use the same option names as in YAML. Pass one relative path or a sequence of sources to
+Use the same option names as in YAML. Pass one path or a sequence of sources to
 `Include`. Line numbers start at one and include both endpoints. Byte offsets start at zero.
 
 ```python
@@ -222,6 +222,36 @@ dump({
 The writer validates option structure before opening the destination. The loader resolves
 references and evaluates queries at read time. Loading returns resolved data, so dumping that
 data again cannot recover the original references, comments or formatting.
+
+### Choose include paths
+
+Both `dump` and `dump_all` accept `path_mode` and `source_root`.
+
+| Mode                 | Example output for `config/base.yaml` |
+| -------------------- | ------------------------------------- |
+| `preserve` (default) | `config/base.yaml`                    |
+| `relative`           | `../config/base.yaml`                 |
+| `absolute`           | `/project/config/base.yaml`           |
+
+```python
+from yaml_compose import Include, dump
+
+dump(
+    {"base": Include("config/base.yaml")},
+    "/project/build/main.yaml",
+    source_root="/project",
+    path_mode="relative",
+)
+```
+
+Conversion interprets relative inputs from `source_root`, defaulting to the output directory.
+Absolute inputs already identify their target. Relative output starts with `./` or `../`
+to bypass search paths. To load this example, allow `/project` as a reader root.
+For a movable tree, place the manifest at the common root and move the whole tree together.
+
+Conversion uses path spelling only. It neither expands globs nor follows symlinks, copies
+dependencies or edits nested files. Avoid paths that rely on symlinks combined with `..`.
+Absolute output is machine-specific. Relative conversion across Windows drives fails.
 
 ## Read and write YAML streams
 

@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from os import PathLike
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path
 from typing import Literal
 
 from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
@@ -11,7 +11,7 @@ from yaml import dump as _yaml_dump
 from yaml.resolver import BaseResolver
 
 from ._include_specs import parse_include_spec, parse_many_include_spec
-from .resolver import validate_include_name
+from ._writer_paths import WriterPathMode, WriterPaths, validate_writer_path
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
@@ -23,13 +23,7 @@ from .tags import (
     LOADER_DIRECTIVE,
 )
 
-__all__ = ("DeepMerge", "Include", "IncludeRaw", "IncludeTable", "IncludeText", "dump", "dump_all")
-
-
-def _require_relative_path(path: str, marker: str) -> None:
-    if not path or PurePosixPath(path).is_absolute() or PureWindowsPath(path).anchor:
-        raise ValueError(f"{marker} requires a nonempty relative path")
-    validate_include_name(path)
+__all__ = ("DeepMerge", "Include", "IncludeRaw", "IncludeTable", "IncludeText", "WriterPathMode", "dump", "dump_all")
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,20 +47,20 @@ class Include:
         if (self.path is None) == (self.sources is None):
             raise ValueError("Include requires exactly one of path or sources")
         if self.path is not None:
-            _require_relative_path(self.path, "Include")
+            validate_writer_path(self.path)
         if isinstance(self.sources, str):
             raise ValueError("sources must be a sequence of entries, not a string")
 
 
 @dataclass(frozen=True, slots=True)
 class IncludeTable:
-    """Mark a literal relative path to emit as a scalar `!include-table`."""
+    """Mark a literal path to emit as a scalar `!include-table`."""
 
     path: str
 
     def __post_init__(self) -> None:
-        """Reject empty paths, absolute paths, and Windows drive-relative paths."""
-        _require_relative_path(self.path, "IncludeTable")
+        """Require a local path."""
+        validate_writer_path(self.path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,8 +73,8 @@ class IncludeText:
     lines: Mapping[str, int] | None = None
 
     def __post_init__(self) -> None:
-        """Require a relative source."""
-        _require_relative_path(self.path, "IncludeText")
+        """Require a local path."""
+        validate_writer_path(self.path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,12 +87,14 @@ class IncludeRaw:
     length: int | None = None
 
     def __post_init__(self) -> None:
-        """Require a relative source."""
-        _require_relative_path(self.path, "IncludeRaw")
+        """Require a local path."""
+        validate_writer_path(self.path)
 
 
 class _ComposeDumper(SafeDumper):
     """Keep the include representers local to the compose writer."""
+
+    paths: WriterPaths
 
     def serialize_node(self, node: Node, parent: Node | None, index: object) -> None:
         """Restrict DeepMerge to mapping keys before writing the destination."""
@@ -123,13 +119,14 @@ def _can_supply_mapping(node: Node) -> bool:
     return spec.json_path is None and (not spec.all_documents or bool(spec.json_pointer))
 
 
-def _represent_deep_merge(_dumper: SafeDumper, _value: DeepMerge) -> ScalarNode:
+def _represent_deep_merge(_dumper: _ComposeDumper, _value: DeepMerge) -> ScalarNode:
     return ScalarNode(DEEP_MERGE_TAG, DEEP_MERGE_KEY, style="'")
 
 
-def _represent_options(dumper: SafeDumper, tag: str, path: str | None, **options: object) -> Node:
+def _represent_options(dumper: _ComposeDumper, tag: str, path: str | None, **options: object) -> Node:
     fields: dict[str, object] = {}
     if path is not None:
+        path = dumper.paths.render(path)
         fields["path"] = path
     fields.update((key, value) for key, value in options.items() if value is not None)
     if path is not None and len(fields) == 1:
@@ -139,13 +136,13 @@ def _represent_options(dumper: SafeDumper, tag: str, path: str | None, **options
     node: MappingNode = dumper.represent_mapping(tag, fields)
     if "sources" in fields:
         for source in parse_many_include_spec(node).sources:
-            _require_relative_path(source.path, "Include")
+            source.node.value = dumper.paths.render(source.path, glob=source.glob)
     else:
         parse_include_spec(node, tag=tag)
     return node
 
 
-def _represent_include(dumper: SafeDumper, value: Include) -> Node:
+def _represent_include(dumper: _ComposeDumper, value: Include) -> Node:
     sources = None
     if value.sources is not None:
         sources = [entry if isinstance(entry, str) else dict(entry) for entry in value.sources]
@@ -160,20 +157,20 @@ def _represent_include(dumper: SafeDumper, value: Include) -> Node:
     )
 
 
-def _represent_include_table(_dumper: SafeDumper, value: IncludeTable) -> ScalarNode:
-    return ScalarNode(INCLUDE_TABLE_TAG, value.path)
+def _represent_include_table(dumper: _ComposeDumper, value: IncludeTable) -> ScalarNode:
+    return ScalarNode(INCLUDE_TABLE_TAG, dumper.paths.render(value.path))
 
 
-def _represent_text(dumper: SafeDumper, value: IncludeText) -> Node:
+def _represent_text(dumper: _ComposeDumper, value: IncludeText) -> Node:
     lines = None if value.lines is None else dict(value.lines)
     return _represent_options(dumper, INCLUDE_TEXT_TAG, value.path, encoding=value.encoding, lines=lines)
 
 
-def _represent_raw(dumper: SafeDumper, value: IncludeRaw) -> Node:
+def _represent_raw(dumper: _ComposeDumper, value: IncludeRaw) -> Node:
     return _represent_options(dumper, INCLUDE_RAW_TAG, value.path, offset=value.offset, length=value.length)
 
 
-def _represent_literal_string(dumper: SafeDumper, value: str) -> ScalarNode:
+def _represent_literal_string(dumper: _ComposeDumper, value: str) -> ScalarNode:
     node = dumper.represent_str(value)
     if value == DEEP_MERGE_KEY:
         node.style = "'"
@@ -188,19 +185,40 @@ _ComposeDumper.add_representer(IncludeText, _represent_text)
 _ComposeDumper.add_representer(IncludeRaw, _represent_raw)
 
 
-def dump(document: object, path: str | PathLike[str]) -> None:
-    """Write one UTF-8 compose document, preserving literal include references."""
-    dump_all((document,), path)
+def dump(
+    document: object,
+    path: str | PathLike[str],
+    *,
+    path_mode: WriterPathMode = "preserve",
+    source_root: str | PathLike[str] | None = None,
+) -> None:
+    """Write one manifest using the include path policy described by dump_all."""
+    dump_all((document,), path, path_mode=path_mode, source_root=source_root)
 
 
-def dump_all(documents: Iterable[object], path: str | PathLike[str]) -> None:
-    """Write one header and an explicit start per document, with independent anchors."""
+def dump_all(
+    documents: Iterable[object],
+    path: str | PathLike[str],
+    *,
+    path_mode: WriterPathMode = "preserve",
+    source_root: str | PathLike[str] | None = None,
+) -> None:
+    """Preserve include spellings or emit relative or absolute filesystem paths.
+
+    Conversion anchors relative inputs at source_root, defaulting to the output
+    directory. No lookup, glob expansion or copying occurs.
+    """
+    destination = Path(path).absolute()
+
+    class ManifestDumper(_ComposeDumper):
+        paths = WriterPaths.for_output(path_mode, destination, source_root)
+
     # Finish serialization before opening the destination, even for a failing iterator.
     parts: list[str] = []
     for document in documents:
         parts.append("---\n")
-        parts.append(_yaml_dump(document, Dumper=_ComposeDumper, sort_keys=False, allow_unicode=True))
-    with open(path, "w", encoding="utf-8", newline="\n") as stream:
+        parts.append(_yaml_dump(document, Dumper=ManifestDumper, sort_keys=False, allow_unicode=True))
+    with destination.open("w", encoding="utf-8", newline="\n") as stream:
         if parts:
             stream.write(f"%{LOADER_DIRECTIVE} {COMPOSE_LOADER_TAG}\n")
         stream.writelines(parts)
