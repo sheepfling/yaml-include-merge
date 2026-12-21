@@ -7,7 +7,12 @@ explicit include and overlay operations while keeping the result as ordinary Pyt
 
 ## Getting started
 
-Install from a checkout:
+[Version 0.1.1 on PyPI](https://pypi.org/project/yaml-compose/0.1.1/) supports scalar includes
+and configuration overlays. This checkout targets **0.1.2 (unreleased)**. The manifest writer,
+include options, JSON Pointer, JSONPath and multi-document YAML includes described below
+require this checkout. See the [changelog](CHANGELOG.md) for details.
+
+To try the 0.1.2 changes, install from this checkout:
 
 ```shell
 python -m pip install .

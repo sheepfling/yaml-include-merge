@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (unreleased)
 
+- Write a single YAML manifest with `dump`. Use `Include` and `IncludeTable` for literal
+  relative paths. The writer emits scalar references without reading the included files.
+  Structured include options are available to the loader only.
 - Add `sources` object mode on `!include` for ordered literal paths and explicit filesystem globs,
   preserving one result per file and applying document mode and selection independently to
   each completed source. Keep duplicates across entries, reject no-match globs, confine
@@ -12,7 +15,8 @@
 - Add text encoding and inclusive physical-line selection to `!include-text`, and offset/length
   byte selection to `!include-raw`. Validate options before opening and charge complete reads
   against existing budgets before selecting any range.
-- Add default-install JSONPath selection through the `!include` option `json_path`,
+- Add JSONPath selection via the required `python-jsonpath[strict]` dependency
+  using the `!include` option `json_path`,
   with a strict RFC 9535 engine, always-list results, JSON-domain validation, configurable
   input/result bounds, and isolated subprocess deadlines.
 - Add explicit `documents: all` on structured `!include` objects for YAML document streams, returning a document list
@@ -23,7 +27,10 @@
   JSONL/NDJSON records. Preserve full-source validation, include routes,
   resolver confinement, and resource budgets before selection.
 
-## 0.1.1
+## 0.1.1 (2026-10-28)
+
+Published the [wheel and source distribution on PyPI](https://pypi.org/project/yaml-compose/0.1.1/#files)
+from the [v0.1.1 release line](https://github.com/sheepfling/yaml-include-merge/tree/v0.1.1).
 
 - Extend includes with strict JSON, JSONC, optional JSON5, JSONL/NDJSON, TOML, INI,
   dotenv, and CSV table inputs. The per-loader format registry also supports custom

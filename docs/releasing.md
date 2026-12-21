@@ -6,15 +6,30 @@ version from Git tags, build the distributions, validate them with Twine, then u
 
 ## Validate the candidate
 
-Update the [changelog](../CHANGELOG.md), install the development dependencies, and run
-all checks before tagging the reviewed commit:
+Check [PyPI release history](https://pypi.org/project/yaml-compose/#history) and Git tags
+before choosing the next version. GitHub Releases can lag behind PyPI. For example,
+`0.1.1` shipped on PyPI on 2026-10-28. Publishing a GitHub release to fill a historical
+gap can trigger another upload of an existing version.
+
+Keep the target version marked unreleased in the [changelog](../CHANGELOG.md) during
+qualification. Use a clean checkout with full tag history and record the commit and
+development version alongside the results.
+
+```shell
+git rev-parse HEAD
+git describe --tags
+```
+
+Install the development dependencies and run all checks on that commit:
 
 ```shell
 python -m pip install -e ".[dev]"
 python -m scripts.ci
 ```
 
-Confirm the supported-Python CI matrix is green. Create a `vX.Y.Z` tag on the release
+Confirm the supported-Python CI matrix is green for the same commit. If the candidate
+changes, including final edits to the changelog, repeat validation on the new tip.
+After release approval, create a `vX.Y.Z` tag on the release
 commit; `setuptools-scm` supplies the package version from that tag.
 
 ## Build the tagged version
