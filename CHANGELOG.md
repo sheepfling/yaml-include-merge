@@ -2,6 +2,9 @@
 
 ## 0.1.2 (unreleased)
 
+- Accept `!deep-merge '<<<'` as the explicit form of `<<<` in compose mode.
+  Use `DeepMerge()` as a writer key. Quoted string keys remain literal.
+  Reject unexpected tags on merge source lists instead of silently discarding them.
 - Write manifests with `dump` and `dump_all`. Use `Include` with a relative path or ordered
   sources, document mode and selectors. `IncludeText`, `IncludeRaw` and `IncludeTable` emit
   the corresponding tags. Writing a manifest never opens its referenced files.

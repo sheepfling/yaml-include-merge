@@ -65,6 +65,7 @@ from .resolver import (
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
+    DEEP_MERGE_TAG,
     DELETE_TAG,
     INCLUDE_RAW_TAG,
     INCLUDE_TABLE_TAG,
@@ -1037,6 +1038,14 @@ class IncludeLoader(SafeLoader):
                     )
                 merge_deep = is_deep
                 source_mappings: list[YamlDict] = []
+                # A source list is unpacked structurally, bypassing normal tag construction.
+                if isinstance(value_node, SequenceNode) and value_node.tag != BaseResolver.DEFAULT_SEQUENCE_TAG:
+                    raise ConstructorError(
+                        "while constructing a mapping overlay",
+                        node.start_mark,
+                        f"unexpected tag {value_node.tag!r} on a merge source list",
+                        value_node.start_mark,
+                    )
                 source_nodes = value_node.value if isinstance(value_node, SequenceNode) else [value_node]
                 merge_source_nodes = list(source_nodes)
                 for source_node in source_nodes:
@@ -1117,16 +1126,21 @@ class IncludeLoader(SafeLoader):
 
     @staticmethod
     def is_deep_merge_node(node: Node) -> bool:
-        """Recognize the package's plain ``<<<`` key, leaving quoted keys literal."""
-        return (
-            isinstance(node, ScalarNode)
-            and node.tag == BaseResolver.DEFAULT_SCALAR_TAG
-            and node.value == DEEP_MERGE_KEY
-            and node.style is None
+        """Recognize plain <<< or the explicitly tagged scalar, including quoted text."""
+        if not isinstance(node, ScalarNode) or node.value != DEEP_MERGE_KEY:
+            return False
+        return node.tag == DEEP_MERGE_TAG or (node.tag == BaseResolver.DEFAULT_SCALAR_TAG and node.style is None)
+
+    @staticmethod
+    def _reject_deep_merge(_loader: IncludeLoader, node: Node) -> None:
+        # Valid keys are consumed by construct_mapping before constructor dispatch.
+        raise ConstructorError(
+            None, None, f"{DEEP_MERGE_TAG} requires the mapping key {DEEP_MERGE_KEY!r}", node.start_mark
         )
 
 
 for _tag, _constructor in (
+    (DEEP_MERGE_TAG, IncludeLoader._reject_deep_merge),  # pyright: ignore[reportPrivateUsage]
     (INCLUDE_TAG, IncludeLoader._construct_include),  # pyright: ignore[reportPrivateUsage]
     (INCLUDE_TABLE_TAG, IncludeLoader._construct_include_table),  # pyright: ignore[reportPrivateUsage]
     (INCLUDE_RAW_TAG, IncludeLoader._construct_include_raw),  # pyright: ignore[reportPrivateUsage]

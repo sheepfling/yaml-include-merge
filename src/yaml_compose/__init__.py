@@ -54,6 +54,7 @@ from .resolver import (
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
+    DEEP_MERGE_TAG,
     DELETE_TAG,
     INCLUDE_RAW_TAG,
     INCLUDE_TABLE_TAG,
@@ -65,11 +66,12 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import Include, IncludeRaw, IncludeTable, IncludeText, dump, dump_all
+from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, dump, dump_all
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
     "DEEP_MERGE_KEY",
+    "DEEP_MERGE_TAG",
     "DEFAULT_INCLUDE_LIMITS",
     "DEFAULT_JSONPATH_LIMITS",
     "DELETE_TAG",
@@ -84,6 +86,7 @@ __all__ = (
     "SPREAD_TAG",
     "UNSET",
     "CsvAdapter",
+    "DeepMerge",
     "DotenvAdapter",
     "FileRoot",
     "FileSource",

@@ -37,12 +37,16 @@ MERGE_KEY = "<<"
 DEEP_MERGE_KEY = "<<<"
 """Mapping key for a recursive merge from an anchor or included file."""
 
+DEEP_MERGE_TAG = "!deep-merge"
+"""Local tag for an explicit recursive merge key."""
+
 MERGE_TAG = "tag:yaml.org,2002:merge"
 """Canonical YAML tag assigned to the ``<<`` merge key."""
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
     "DEEP_MERGE_KEY",
+    "DEEP_MERGE_TAG",
     "DELETE_TAG",
     "INCLUDE_RAW_TAG",
     "INCLUDE_TABLE_TAG",

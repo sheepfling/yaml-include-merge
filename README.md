@@ -61,7 +61,8 @@ ordinary YAML files can still be loaded as ordinary YAML.
 
 ## How composition works
 
-- `<<` performs PyYAML's familiar shallow mapping merge; `<<<` recursively merges mappings.
+- `<<` and `!!merge '<<'` perform shallow merge.
+- `<<<` and `!deep-merge '<<<'` recursively merge mappings. Use one merge key per mapping.
 - Explicit local keys override inherited values. When several sources are listed, earlier
   sources take precedence over later ones.
 - Lists replace inherited lists. Use `!spread` to insert items from a sequence where they
@@ -163,6 +164,22 @@ its own shared limit and does not bypass allowed roots. See
 result shapes, and `IncludeLimits.max_glob_steps`.
 
 ## Write a manifest from Python
+
+Use `DeepMerge()` as a key to write `!deep-merge '<<<'`. A string key `"<<<"` stays literal.
+
+```python
+from yaml_compose import DeepMerge, Include, dump
+
+dump({DeepMerge(): Include("defaults.yaml"), "service": {"port": 443}}, "manifest.yaml")
+```
+
+```yaml
+%LOADER YamlCompose
+---
+!deep-merge '<<<': !include 'defaults.yaml'
+service:
+  port: 443
+```
 
 Use an explicit marker for literal relative includes; ordinary strings remain ordinary YAML values.
 

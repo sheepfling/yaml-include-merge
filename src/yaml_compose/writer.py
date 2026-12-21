@@ -6,14 +6,16 @@ from os import PathLike
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal
 
-from yaml import MappingNode, Node, SafeDumper, ScalarNode
+from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
 from yaml import dump as _yaml_dump
+from yaml.resolver import BaseResolver
 
 from ._include_specs import parse_include_spec, parse_many_include_spec
 from .resolver import validate_include_name
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
+    DEEP_MERGE_TAG,
     INCLUDE_RAW_TAG,
     INCLUDE_TABLE_TAG,
     INCLUDE_TAG,
@@ -21,13 +23,18 @@ from .tags import (
     LOADER_DIRECTIVE,
 )
 
-__all__ = ("Include", "IncludeRaw", "IncludeTable", "IncludeText", "dump", "dump_all")
+__all__ = ("DeepMerge", "Include", "IncludeRaw", "IncludeTable", "IncludeText", "dump", "dump_all")
 
 
 def _require_relative_path(path: str, marker: str) -> None:
     if not path or PurePosixPath(path).is_absolute() or PureWindowsPath(path).anchor:
         raise ValueError(f"{marker} requires a nonempty relative path")
     validate_include_name(path)
+
+
+@dataclass(frozen=True, slots=True)
+class DeepMerge:
+    """Use as a mapping key to emit an explicit recursive merge directive."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +100,32 @@ class IncludeRaw:
 class _ComposeDumper(SafeDumper):
     """Keep the include representers local to the compose writer."""
 
+    def serialize_node(self, node: Node, parent: Node | None, index: object) -> None:
+        """Restrict DeepMerge to mapping keys before writing the destination."""
+        if node.tag == DEEP_MERGE_TAG and (not isinstance(parent, MappingNode) or index is not None):
+            raise ValueError("DeepMerge must be a mapping key")
+        if isinstance(index, Node) and index.tag == DEEP_MERGE_TAG:
+            sources = node.value if isinstance(node, SequenceNode) else [node]
+            if not all(_can_supply_mapping(source) for source in sources):
+                raise ValueError("DeepMerge requires mappings or includes capable of returning a mapping")
+        super().serialize_node(node, parent, index)  # pyright: ignore[reportUnknownMemberType]
+
+
+def _can_supply_mapping(node: Node) -> bool:
+    """Reject known list results without opening any referenced file."""
+    if node.tag != INCLUDE_TAG:
+        return node.tag == BaseResolver.DEFAULT_MAPPING_TAG
+    if isinstance(node, ScalarNode):
+        return True
+    if not isinstance(node, MappingNode) or any(key.value == "sources" for key, _ in node.value):
+        return False
+    spec = parse_include_spec(node, tag=INCLUDE_TAG)
+    return spec.json_path is None and (not spec.all_documents or bool(spec.json_pointer))
+
+
+def _represent_deep_merge(_dumper: SafeDumper, _value: DeepMerge) -> ScalarNode:
+    return ScalarNode(DEEP_MERGE_TAG, DEEP_MERGE_KEY, style="'")
+
 
 def _represent_options(dumper: SafeDumper, tag: str, path: str | None, **options: object) -> Node:
     fields: dict[str, object] = {}
@@ -147,6 +180,7 @@ def _represent_literal_string(dumper: SafeDumper, value: str) -> ScalarNode:
     return node
 
 
+_ComposeDumper.add_representer(DeepMerge, _represent_deep_merge)
 _ComposeDumper.add_representer(str, _represent_literal_string)
 _ComposeDumper.add_representer(Include, _represent_include)
 _ComposeDumper.add_representer(IncludeTable, _represent_include_table)
