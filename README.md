@@ -1,14 +1,10 @@
 # yaml-compose
 
-**Compose configuration with YAML.**
+[Language specification](docs/sdc/README.md) · [Conformance cases](docs/sdc/conformance.md)
 
-`yaml-compose` lets YAML files share defaults and describe how values combine. It adds
-explicit include and overlay operations while keeping the result as ordinary Python data.
+yaml-compose combines YAML documents using includes, mapping overlays and list insertion.
 
-For porting and compatibility tests, see the [language specification draft](docs/sdc/README.md)
-and its [language-neutral cases](docs/sdc/conformance.md).
-
-## Getting started
+## Python implementation
 
 [Version 0.1.1 on PyPI](https://pypi.org/project/yaml-compose/0.1.1/) supports scalar includes
 and configuration overlays. This checkout targets **0.1.2 (unreleased)**. The manifest writer,

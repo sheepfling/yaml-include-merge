@@ -14,7 +14,7 @@ config = load_yaml_file("config.yaml")
 ```
 
 Run `python examples/load_config.py` to print the simple README examples.
-The [getting started example](../README.md#getting-started) uses
+The [getting started example](../README.md#python-implementation) uses
 [base.yaml](../examples/quickstart/base.yaml),
 [extra_steps.yaml](../examples/quickstart/extra_steps.yaml), and
 [production.yaml](../examples/quickstart/production.yaml) to combine file

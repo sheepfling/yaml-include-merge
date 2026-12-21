@@ -1,9 +1,7 @@
-# Conformance cases
+# Conformance
 
-[The specification](README.md) defines expected behavior. [cases.jsonl](cases.jsonl)
-contains one independent UTF-8 JSON object per line. A second implementation can read it
-directly without running Python. The [Python adapter](../../tests/test_specification.py)
-is an executable example of the protocol.
+[The specification](README.md) governs all implementations. Each line of [cases.jsonl](cases.jsonl)
+is one independent case. Compare typed results or rejection. Record unsupported cases separately.
 
 ## Run a case
 
@@ -33,38 +31,13 @@ no extra type wrappers.
 | list   | Array of typed values in order                                            |
 | map    | Array of pairs `[key, typedValue]` sorted by Unicode scalar order of keys |
 
-## Coverage and provenance
+## Evidence
 
-The 97 cases comprise 67 typed results and 30 refusals. The Python test suite also checks
-case ID uniqueness. Run from an installed development checkout.
+The suite has 67 expected values and 30 rejections. Rejection alone does not establish
+diagnostic priority or verify resource cleanup.
 
-```shell
-python -m pytest -q tests/test_specification.py
-python -m pytest -q tests/test_manifest_streams.py tests/test_writer.py
-```
+S/D/C 0.8 contributed 34 shared cases from `portable-v1.json` and 31 adapted cases from
+`selection-v1.json`. The remaining 32 begin at `dispatch-tag`.
 
-| Source in supplied S/D/C 0.8   | Use                                                                                      |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| `C/fixtures/portable-v1.json`  | 34 shared successes, same IDs, documents, files and typed expectations                   |
-| `C/fixtures/selection-v1.json` | 31 `sel-` cases adapted to current spellings and refusal semantics                       |
-| Current candidate              | 32 new cases beginning at `dispatch-tag`, including streams, ranges, filters and writing |
-
-The selector cases use existing data for malformed option checks where possible. Cases for
-superseded table behavior, object ordering, different numeric bounds and navigation-only
-restrictions were excluded. The two original files have these SHA-256 digests in table order.
-
-```text
-8269df2ba1b790038eefe95a4a3b1e235b059cfa53a43cb19a90fe3ed2b4b790
-fa700c0b118179f03ad6264ef97317e8e1f0e1c239f139d931d28a433d310092
-```
-
-The supplied corpus checker validated the structure of 178 original cases and ran 96
-declared native observations against Python commit `00b6fab`. All 96 passed. The other
-82 had no native probe. Those checks overlap with this suite and must not be added to its
-case count.
-
-The refusal cases test the outcome only. They cannot establish diagnostic priority or prove
-that a failed operation avoided all reads. Separately test recording resolvers, confinement,
-stream closure, byte accounting, exhaustion, invalid writer inputs and platform path rules.
-For writers, exchange generated manifests in both directions with a second reader. No C++
-backend has been qualified and the draft has not been accepted as a frozen profile.
+The [Python adapter](../../tests/test_specification.py) runs with
+`python -m pytest -q tests/test_specification.py`.
