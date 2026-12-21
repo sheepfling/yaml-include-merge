@@ -1,6 +1,6 @@
 # Lexical rules and limits
 
-Part of the [yaml-compose specification](README.md), Draft 4.
+Part of the [yaml-compose specification](README.md), Draft 5.
 
 ## S1–S2. YAML
 

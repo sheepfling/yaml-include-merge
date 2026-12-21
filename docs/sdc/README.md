@@ -1,6 +1,6 @@
 # yaml-compose
 
-Language specification · Draft 4
+Language specification · Draft 5
 
 yaml-compose combines YAML documents into typed values. This specification and its
 [lexical rules and limits](rules.md) define the language. Implementations and tests follow them.
@@ -109,6 +109,16 @@ Emit explicit deep merge keys as `!deep-merge '<<<'`. Quote literal `<<<` keys.
 Writers preserve paths by default. They may [rebase paths](rules.md#writer-paths)
 or emit absolute paths. Never open referenced files. Reading written values recovers
 their types and contents. Reading written manifests evaluates their expressions.
+
+## S9. Portable copy
+
+A bundle contains a YAML entry point and the files read during one successful load.
+Preserve include expressions and selectors. Replace globs with their ordered matches,
+including repeats. Rewrite references relative to the containing copy. Keep complete
+source bytes for text, raw and non-YAML reads, even when selection returns less.
+
+The copy must reload from its own root without external search paths or absolute references.
+Reject incomplete copies. Folder and ZIP forms contain the same files.
 
 ---
 
