@@ -5,6 +5,9 @@
 `yaml-compose` lets YAML files share defaults and describe how values combine. It adds
 explicit include and overlay operations while keeping the result as ordinary Python data.
 
+For porting and compatibility tests, see the [language specification draft](docs/sdc/README.md)
+and its [language-neutral cases](docs/sdc/conformance.md).
+
 ## Getting started
 
 [Version 0.1.1 on PyPI](https://pypi.org/project/yaml-compose/0.1.1/) supports scalar includes
