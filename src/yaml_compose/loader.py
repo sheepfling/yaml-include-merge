@@ -21,6 +21,7 @@ from yaml import MappingNode, Node, SafeLoader, ScalarNode, SequenceNode
 from yaml.constructor import ConstructorError
 from yaml.resolver import BaseResolver
 
+from ._bundle_tree import BundleTree
 from ._compat import _TypeVar
 from ._glob import expand_include_glob
 from ._include_errors import IncludeRouteFrame, get_include_route
@@ -134,6 +135,7 @@ class _IncludeBudget:
     include_files: int = 0
     include_bytes: int = 0
     current_depth: int = 0
+    capture: BundleTree | None = None
 
 
 class _NamedStringIO(StringIO):
@@ -348,6 +350,13 @@ class IncludeLoader(SafeLoader):
         self.include_resolver = include_resolver or FileSystemIncludeResolver()
         self.source = source or (FileSource(current_file) if current_file is not None else None)
 
+    def construct_document(self, node: Node) -> object:
+        """Retain document syntax for a portable copy only when requested."""
+        if self.budget.capture is not None and self.current_file is not None:
+            self.budget.capture.document(self.current_file, node)
+        construct = cast(Callable[[Node], object], super().construct_document)  # pyright: ignore[reportUnknownMemberType]
+        return construct(node)
+
     @staticmethod
     def _construct_include(loader: IncludeLoader, node: Node) -> object:
         if isinstance(node, MappingNode) and any(
@@ -356,7 +365,7 @@ class IncludeLoader(SafeLoader):
             return loader._include_many(node)
         return loader._include(node)
 
-    def _include_many(self, node: Node) -> list[object]:
+    def _include_many(self, node: MappingNode) -> list[object]:
         """Return one completed selected value per source in deterministic order."""
         frame = self._route_frame(node, tag=INCLUDE_TAG)
         route = (*self.include_route, frame)
@@ -421,6 +430,7 @@ class IncludeLoader(SafeLoader):
                             all_documents=spec.all_documents,
                         ),
                         resolved_override=resolved,
+                        collection=node,
                     )
                     results.append(value)
             frame = self._route_frame(node, tag=INCLUDE_TAG)
@@ -704,7 +714,15 @@ class IncludeLoader(SafeLoader):
                 tag=tag,
             )
 
-    def _read_include_source(self, node: Node, resolved: ResolvedInclude, source_label: str, *, tag: str) -> bytes:
+    def _read_include_source(
+        self,
+        node: Node,
+        resolved: ResolvedInclude,
+        source_label: str,
+        *,
+        tag: str,
+        collection: MappingNode | None = None,
+    ) -> bytes:
         """Read and charge one source against the shared byte/file budgets."""
         remaining_bytes = (
             None
@@ -739,6 +757,12 @@ class IncludeLoader(SafeLoader):
                 )
             self.budget.include_files += 1
             self.budget.include_bytes += len(content)
+            if (
+                self.budget.capture is not None
+                and self.current_file is not None
+                and isinstance(resolved.source, FileSource)
+            ):
+                self.budget.capture.read(self.current_file, collection or node, resolved.source.path, tag, content)
             return content
         except yaml.YAMLError:
             raise
@@ -804,6 +828,7 @@ class IncludeLoader(SafeLoader):
         tag_override: str | None = None,
         provided_spec: IncludeSpec | None = None,
         resolved_override: ResolvedInclude | None = None,
+        collection: MappingNode | None = None,
     ) -> object:
         """Load a structured value, all YAML documents, or an explicit table."""
         tag = tag_override or (INCLUDE_TABLE_TAG if table else INCLUDE_TAG)
@@ -845,7 +870,7 @@ class IncludeLoader(SafeLoader):
                 )
             if adapter is None and self.recursive_dispatch:
                 self._check_recursive_yaml_cycle(node, include_source, tag=tag)
-            content = self._read_include_source(node, resolved, source_label, tag=tag)
+            content = self._read_include_source(node, resolved, source_label, tag=tag, collection=collection)
             if adapter is not None:
                 format_input = FormatInput(include_source, source_label, content)
                 if descriptor.capability in ("records", "table"):
@@ -1421,6 +1446,7 @@ def _dispatch_stream(
     load_stack: Iterable[str | os.PathLike[str] | IncludeSource] | None = None,
     *,
     all_documents: bool,
+    capture: BundleTree | None = None,
     source_path: str | os.PathLike[str] | None = None,
     source: IncludeSource | None = None,
     allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
@@ -1517,6 +1543,7 @@ def _dispatch_stream(
             max_total_include_bytes=limits.max_total_include_bytes,
             max_glob_steps=limits.max_glob_steps,
             current_depth=max(0, seeded_depth),
+            capture=capture,
         )
     else:
         budget = _budget

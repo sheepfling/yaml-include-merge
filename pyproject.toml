@@ -31,6 +31,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.scripts]
+yaml-compose-bundle = "yaml_compose._bundle:main"
+
 [project.urls]
 Source = "https://github.com/sheepfling/yaml-include-merge"
 Issues = "https://github.com/sheepfling/yaml-include-merge/issues"

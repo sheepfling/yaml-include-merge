@@ -2,6 +2,8 @@
 
 ## 0.1.2 (unreleased)
 
+- Add `bundle()` and `yaml-compose-bundle` to copy a YAML stream and its filesystem
+  dependencies into a verified folder or ZIP with `main.yaml` as the entry point.
 - Accept native absolute paths in include markers. `dump` and `dump_all` preserve paths
   by default or convert them to relative or absolute paths using an optional `source_root`.
 - Accept `!deep-merge '<<<'` as the explicit form of `<<<` in compose mode.

@@ -59,6 +59,36 @@ The included port and logging settings are retained, local values override the b
 `token` is removed. The `%LOADER YamlCompose` header opts this file into composition;
 ordinary YAML files can still be loaded as ordinary YAML.
 
+## Copy a configuration and its dependencies
+
+```shell
+yaml-compose-bundle production.yaml dist/site
+yaml-compose-bundle production.yaml dist/site.zip
+```
+
+Open `main.yaml` at the root of the folder or extracted ZIP. Use a new destination.
+Add `--compose` for a headerless compose file. Repeat `--search-path DIR` for shared
+dependencies. Explicit `--allowed-root DIR` options replace the default allowed roots.
+
+```python
+from yaml_compose import bundle
+
+entry = bundle("production.yaml", "dist/site", search_paths=["shared"])
+```
+
+The utility loads every root document with the standard filesystem loader, copies the
+files actually read, and rewrites includes relative to their new locations. It freezes
+globs as ordered file lists. Numbered directories under `files/` keep same-name files
+distinct. Rewritten YAML may change formatting, comments and anchor names.
+
+Before publishing, it reloads the copy with only the bundle root allowed and compares
+the resolved values. The Python call returns the entry file or ZIP path. Consumers
+still need yaml-compose and any format dependencies used by the configuration.
+
+**Check contents before sharing.** A selector, line range or byte range can expose
+only part of a file at load time. The bundle carries the complete source, including
+unselected data and any secrets it contains. Ordinary path strings are never followed.
+
 ## How composition works
 
 - `<<` and `!!merge '<<'` perform shallow merge.

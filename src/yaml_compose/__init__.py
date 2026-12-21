@@ -1,5 +1,6 @@
 """Safe YAML loading with file includes and mapping overlays."""
 
+from ._bundle import bundle
 from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits
 from ._overlays import YamlType
 from ._search import IncludeSearch
@@ -125,6 +126,7 @@ __all__ = (
     "YamlConfigLoader",
     "YamlIncludeError",
     "YamlType",
+    "bundle",
     "dump",
     "dump_all",
     "get_default_include_limits",
