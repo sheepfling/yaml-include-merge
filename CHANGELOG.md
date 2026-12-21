@@ -2,9 +2,12 @@
 
 ## 0.1.2 (unreleased)
 
-- Write a single YAML manifest with `dump`. Use `Include` and `IncludeTable` for literal
-  relative paths. The writer emits scalar references without reading the included files.
-  Structured include options are available to the loader only.
+- Write manifests with `dump` and `dump_all`. Use `Include` with a relative path or ordered
+  sources, document mode and selectors. `IncludeText`, `IncludeRaw` and `IncludeTable` emit
+  the corresponding tags. Writing a manifest never opens its referenced files.
+- Read complete YAML streams with `load_yaml_all` and `load_yaml_file_all`, or
+  `YamlConfigLoader.load_stream_all` and `load_file_all`. Each call returns a list and
+  shares one include budget across documents. Single-document APIs retain their behavior.
 - Add `sources` object mode on `!include` for ordered literal paths and explicit filesystem globs,
   preserving one result per file and applying document mode and selection independently to
   each completed source. Keep duplicates across entries, reject no-match globs, confine

@@ -32,9 +32,11 @@ from .loader import (
     YamlConfigLoader,
     YamlIncludeError,
     get_include_route,
+    load_yaml_all,
     load_yaml_compose,
     load_yaml_dispatch,
     load_yaml_file,
+    load_yaml_file_all,
 )
 from .resolver import (
     FileRoot,
@@ -63,7 +65,7 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import Include, IncludeTable, dump
+from .writer import Include, IncludeRaw, IncludeTable, IncludeText, dump, dump_all
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
@@ -97,6 +99,7 @@ __all__ = (
     "Include",
     "IncludeLimits",
     "IncludeLoader",
+    "IncludeRaw",
     "IncludeRequest",
     "IncludeResolver",
     "IncludeRoot",
@@ -104,6 +107,7 @@ __all__ = (
     "IncludeSearch",
     "IncludeSource",
     "IncludeTable",
+    "IncludeText",
     "IniAdapter",
     "JsonPathLimits",
     "MemoryIncludeResolver",
@@ -118,10 +122,13 @@ __all__ = (
     "YamlIncludeError",
     "YamlType",
     "dump",
+    "dump_all",
     "get_default_include_limits",
     "get_include_route",
+    "load_yaml_all",
     "load_yaml_compose",
     "load_yaml_dispatch",
     "load_yaml_file",
+    "load_yaml_file_all",
     "set_default_include_limits",
 )

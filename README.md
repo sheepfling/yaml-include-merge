@@ -188,9 +188,47 @@ from yaml_compose import Include, IncludeTable, dump
 dump({"settings": Include("settings.json"), "rows": IncludeTable("data.csv")}, "manifest.yaml")
 ```
 
-The writer emits one UTF-8 document using PyYAML's safe dumper. It does not read or resolve the referenced files.
-Relative includes are resolved by the loader when the manifest is read. This is not a round-trip editor:
-comments, formatting, and structured include options are outside this writer's scope.
+Use the same option names as in YAML. Pass one relative path or a sequence of sources to
+`Include`. Line numbers start at one and include both endpoints. Byte offsets start at zero.
+
+```python
+from yaml_compose import Include, IncludeRaw, IncludeText, dump
+
+dump({
+    "service": Include("config.yaml", json_pointer="/services/api"),
+    "ports": Include("config.yaml", json_path="$.services[*].port"),
+    "profiles": Include(sources=["base.yaml", {"glob": "sites/*.yaml"}], json_pointer="/settings"),
+    "notes": IncludeText("notes.txt", encoding="utf-8", lines={"start": 2, "end": 4}),
+    "prefix": IncludeRaw("data.bin", offset=0, length=16),
+}, "manifest.yaml")
+```
+
+The writer validates option structure before opening the destination. The loader resolves
+references and evaluates queries at read time. Loading returns resolved data, so dumping that
+data again cannot recover the original references, comments or formatting.
+
+## Read and write YAML streams
+
+```python
+from yaml_compose import Include, dump_all, load_yaml_file_all
+
+dump_all([{"event": "started"}, {"event": "finished"}], "events.yaml")
+dump_all([
+    {"last": Include("events.yaml", documents="all", json_pointer="/1/event")},
+    {"names": Include("events.yaml", documents="all", json_path="$[*].event")},
+], "manifest.yaml")
+assert load_yaml_file_all("manifest.yaml") == [{"last": "finished"}, {"names": ["started", "finished"]}]
+```
+
+`dump_all` writes one header for a nonempty stream and an explicit start for each document.
+An empty iterable writes an empty file. `load_yaml_all(stream)` and `load_yaml_file_all(path)`
+read every document eagerly. An empty stream returns `[]`, an explicit empty document gives
+`[None]`, and sequence documents stay nested. One leading loader directive applies to all
+documents. Anchors are local to each document and include limits apply across the stream.
+A later error fails the whole call. The single-document readers still reject extra documents.
+
+For a reusable policy, use `YamlConfigLoader.load_stream_all` or `load_file_all`.
+Run [the stream example](examples/manifest_stream.py) to try both selectors in a temporary directory.
 
 ## Loading and include boundaries
 

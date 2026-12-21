@@ -88,9 +88,11 @@ __all__ = (
     "YamlDirective",
     "YamlIncludeError",
     "get_include_route",
+    "load_yaml_all",
     "load_yaml_compose",
     "load_yaml_dispatch",
     "load_yaml_file",
+    "load_yaml_file_all",
 )
 
 _directive_regex = re.compile(r"^%(?P<directive>[^ \t]+)(?:[ \t]+(?P<value>.*))?$")
@@ -1322,6 +1324,105 @@ def load_yaml_dispatch(
     source marks. ``jsonpath_limits`` bounds each explicit ``json_path`` selection
     separately and is inherited by nested includes.
     """
+    return _dispatch_stream(
+        stream,
+        all_documents=False,
+        search_paths=search_paths,
+        loader_tag=loader_tag,
+        recursive_dispatch=recursive_dispatch,
+        load_stack=load_stack,
+        source_path=source_path,
+        source=source,
+        allowed_roots=allowed_roots,
+        include_resolver=include_resolver,
+        yaml_loader=yaml_loader,
+        format_registry=format_registry,
+        jsonpath_limits=jsonpath_limits,
+        include_search=include_search,
+        allow_absolute_includes=allow_absolute_includes,
+        include_limits=include_limits,
+        max_include_depth=max_include_depth,
+        max_include_files=max_include_files,
+        max_file_bytes=max_file_bytes,
+        max_total_include_bytes=max_total_include_bytes,
+        _budget=_budget,
+    )
+
+
+def load_yaml_all(
+    stream: TextIO,
+    search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    loader_tag: str | UnsetType | None = UNSET,
+    recursive_dispatch: bool = True,
+    load_stack: Iterable[str | os.PathLike[str] | IncludeSource] | None = None,
+    *,
+    source_path: str | os.PathLike[str] | None = None,
+    source: IncludeSource | None = None,
+    allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    include_resolver: IncludeResolver | None = None,
+    yaml_loader: type[object] = SafeLoader,
+    format_registry: FormatRegistry | None = None,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = DEFAULT_INCLUDE_SEARCH,
+    allow_absolute_includes: bool = True,
+    include_limits: IncludeLimits | UnsetType = UNSET,
+    max_include_depth: int | UnsetType | None = UNSET,
+    max_include_files: int | UnsetType | None = UNSET,
+    max_file_bytes: int | UnsetType | None = UNSET,
+    max_total_include_bytes: int | UnsetType | None = UNSET,
+) -> list[object]:
+    """Read every document eagerly, sharing one header and include budget across the stream."""
+    return cast(
+        list[object],
+        _dispatch_stream(
+            stream,
+            all_documents=True,
+            search_paths=search_paths,
+            loader_tag=loader_tag,
+            recursive_dispatch=recursive_dispatch,
+            load_stack=load_stack,
+            source_path=source_path,
+            source=source,
+            allowed_roots=allowed_roots,
+            include_resolver=include_resolver,
+            yaml_loader=yaml_loader,
+            format_registry=format_registry,
+            jsonpath_limits=jsonpath_limits,
+            include_search=include_search,
+            allow_absolute_includes=allow_absolute_includes,
+            include_limits=include_limits,
+            max_include_depth=max_include_depth,
+            max_include_files=max_include_files,
+            max_file_bytes=max_file_bytes,
+            max_total_include_bytes=max_total_include_bytes,
+        ),
+    )
+
+
+def _dispatch_stream(
+    stream: TextIO,
+    search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    loader_tag: str | UnsetType | None = UNSET,
+    recursive_dispatch: bool = True,
+    load_stack: Iterable[str | os.PathLike[str] | IncludeSource] | None = None,
+    *,
+    all_documents: bool,
+    source_path: str | os.PathLike[str] | None = None,
+    source: IncludeSource | None = None,
+    allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    include_resolver: IncludeResolver | None = None,
+    yaml_loader: type[object] = SafeLoader,
+    format_registry: FormatRegistry | None = None,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = DEFAULT_INCLUDE_SEARCH,
+    allow_absolute_includes: bool = True,
+    include_limits: IncludeLimits | UnsetType = UNSET,
+    max_include_depth: int | UnsetType | None = UNSET,
+    max_include_files: int | UnsetType | None = UNSET,
+    max_file_bytes: int | UnsetType | None = UNSET,
+    max_total_include_bytes: int | UnsetType | None = UNSET,
+    _budget: _IncludeBudget | None = None,
+) -> object:
     validate_yaml_loader(yaml_loader)
     validate_include_search(include_search)
     if type(jsonpath_limits) is not JsonPathLimits:
@@ -1360,10 +1461,11 @@ def load_yaml_dispatch(
     if effective_tag != COMPOSE_LOADER_TAG:
         if effective_tag is not None:
             raise YamlIncludeError(f"unsupported loader_tag {effective_tag!r}; expected {COMPOSE_LOADER_TAG!r} or None")
-        return yaml.load(
-            _NamedStringIO(cleaned, source_name),
-            Loader=cast(type[SafeLoader], ordinary_loader(yaml_loader)),
-        )
+        ordinary_stream = _NamedStringIO(cleaned, source_name)
+        loader = cast(type[SafeLoader], ordinary_loader(yaml_loader))
+        if all_documents:
+            return list(yaml.load_all(ordinary_stream, Loader=loader))
+        return yaml.load(ordinary_stream, Loader=loader)
 
     search_path_inputs: tuple[Path | IncludeRoot, ...] = tuple(
         item if isinstance(item, (FileRoot, MemoryRoot)) else Path(item) for item in (search_paths or ())
@@ -1421,6 +1523,7 @@ def load_yaml_dispatch(
         jsonpath_limits=jsonpath_limits,
         include_search=include_search,
         allow_absolute_includes=allow_absolute_includes,
+        all_documents=all_documents,
     )
     return result
 
@@ -1607,6 +1710,47 @@ def load_yaml_file(
     """
     with open(path, encoding="utf-8") as stream:
         return load_yaml_dispatch(
+            stream,
+            search_paths=search_paths,
+            loader_tag=loader_tag,
+            recursive_dispatch=recursive_dispatch,
+            allowed_roots=allowed_roots,
+            include_resolver=include_resolver,
+            yaml_loader=yaml_loader,
+            format_registry=format_registry,
+            jsonpath_limits=jsonpath_limits,
+            include_search=include_search,
+            allow_absolute_includes=allow_absolute_includes,
+            include_limits=include_limits,
+            max_include_depth=max_include_depth,
+            max_include_files=max_include_files,
+            max_file_bytes=max_file_bytes,
+            max_total_include_bytes=max_total_include_bytes,
+        )
+
+
+def load_yaml_file_all(
+    path: str | os.PathLike[str],
+    search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    *,
+    loader_tag: str | UnsetType | None = UNSET,
+    allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    include_resolver: IncludeResolver | None = None,
+    yaml_loader: type[object] = SafeLoader,
+    format_registry: FormatRegistry | None = None,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = DEFAULT_INCLUDE_SEARCH,
+    allow_absolute_includes: bool = True,
+    recursive_dispatch: bool = True,
+    include_limits: IncludeLimits | UnsetType = UNSET,
+    max_include_depth: int | UnsetType | None = UNSET,
+    max_include_files: int | UnsetType | None = UNSET,
+    max_file_bytes: int | UnsetType | None = UNSET,
+    max_total_include_bytes: int | UnsetType | None = UNSET,
+) -> list[object]:
+    """Read all documents from one UTF-8 file using the same policy as load_yaml_all."""
+    with open(path, encoding="utf-8") as stream:
+        return load_yaml_all(
             stream,
             search_paths=search_paths,
             loader_tag=loader_tag,
@@ -1834,6 +1978,39 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
             include_search=self.include_search,
             allow_absolute_includes=self.allow_absolute_includes,
             recursive_dispatch=self.recursive_dispatch,
+            include_limits=self.include_limits,
+        )
+
+    def load_file_all(
+        self, path: str | os.PathLike[str], *, loader_tag: str | UnsetType | None = UNSET
+    ) -> list[object]:
+        """Read all documents using this instance's policy."""
+        with open(path, encoding="utf-8") as stream:
+            return self.load_stream_all(stream, loader_tag=loader_tag)
+
+    def load_stream_all(
+        self,
+        stream: TextIO,
+        *,
+        source_path: str | os.PathLike[str] | None = None,
+        source: IncludeSource | None = None,
+        loader_tag: str | UnsetType | None = UNSET,
+    ) -> list[object]:
+        """Read all documents with one shared include budget."""
+        return load_yaml_all(
+            stream,
+            search_paths=self.search_paths,
+            loader_tag=loader_tag,
+            recursive_dispatch=self.recursive_dispatch,
+            source_path=source_path,
+            source=source,
+            allowed_roots=self.allowed_roots,
+            include_resolver=self.include_resolver,
+            yaml_loader=self.yaml_loader,
+            format_registry=self.format_registry,
+            jsonpath_limits=self.jsonpath_limits,
+            include_search=self.include_search,
+            allow_absolute_includes=self.allow_absolute_includes,
             include_limits=self.include_limits,
         )
 

@@ -4,6 +4,12 @@ The top-level [README](../README.md) introduces the composition semantics. This 
 links the runnable example files to the tests that check their results. Run
 `python examples/load_config.py` to print the quickstart values as JSON.
 
+## Manifest streams
+
+Run `python examples/manifest_stream.py` to write and reload two documents in a temporary
+directory. The [example](manifest_stream.py) uses JSON Pointer for the last event and
+JSONPath for all names. The [round-trip tests](../tests/test_manifest_streams.py) check both results.
+
 ## Object-form selection showcase
 
 [include_selection.py](include_selection.py) runs the complete
