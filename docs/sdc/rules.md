@@ -1,6 +1,6 @@
 # Lexical rules and limits
 
-Part of the [yaml-compose specification](README.md), Draft 3.
+Part of the [yaml-compose specification](README.md), Draft 4.
 
 ## S1–S2. YAML
 
@@ -56,7 +56,7 @@ default to YAML. Unknown IDs and unsupported formats fail. Declare extensions se
 
 ## S7–S8. Paths and budgets
 
-Use relative slash paths for interchange and writing. Explicit `./` and `../` require an origin
+Use relative slash paths for interchange. Explicit `./` and `../` require an origin
 and never fall back. Bare-name policies are `local-first` (default), `search-first`, `local-only`
 and `search-only`. No implicit working directory. Reject URI schemes and NUL.
 Allowed roots default to the root source directory and search roots. An explicit empty set
@@ -76,3 +76,15 @@ Root depth and include cost start at zero. Charge every include read in full, in
 repeats. Count glob location setup, directory/pattern states and examined entries.
 Count repeated alias expansions in query inputs. Exact count and byte limits succeed.
 Exceeding a limit fails.
+
+### Writer paths
+
+Apply one mode to every include path and glob in the output stream.
+
+- `preserve` keeps the supplied spelling.
+- `relative` writes from the destination directory, using `./` or `../`. Fail across volumes.
+- `absolute` writes host-absolute paths.
+
+For conversion, anchor relative inputs at `source_root` (default destination directory).
+Use lexical paths. Preserve pattern syntax, selectors and ordinary strings. Never search,
+expand globs, follow links or copy files. Reader authorization remains independent.

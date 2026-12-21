@@ -101,3 +101,6 @@
 {"id":"deep-tag-value","mode":"compose","document":"a: !deep-merge '<<<'","reject":true}
 {"id":"deep-tag-duplicate","mode":"compose","document":"<<<: {}\n!deep-merge '<<<': {}","reject":true}
 {"id":"deep-tag-ordinary","mode":"dispatch","document":"!deep-merge '<<<': {}","reject":true}
+{"id":"write-preserve","mode":"dispatch","all":true,"document":"","emit":[{"path":"data/a.yaml"}],"source_root":"src","path_mode":"preserve","emitted_paths":["data/a.yaml"],"files":{"data/a.yaml":"1","src/data/a.yaml":"2"},"expect":{"kind":"list","value":[{"kind":"int","value":"1"}]}}
+{"id":"write-relative","mode":"dispatch","all":true,"document":"","emit":[{"path":"data/a.yaml"}],"source_root":"src","path_mode":"relative","emitted_paths":["./src/data/a.yaml"],"files":{"data/a.yaml":"1","src/data/a.yaml":"2"},"expect":{"kind":"list","value":[{"kind":"int","value":"2"}]}}
+{"id":"write-absolute","mode":"dispatch","all":true,"document":"","emit":[{"path":"data/a.yaml"}],"source_root":"src","path_mode":"absolute","emitted_paths":["{root}/src/data/a.yaml"],"files":{"data/a.yaml":"1","src/data/a.yaml":"2"},"expect":{"kind":"list","value":[{"kind":"int","value":"2"}]}}

@@ -1,6 +1,6 @@
 # yaml-compose
 
-Language specification · Draft 3
+Language specification · Draft 4
 
 yaml-compose combines YAML documents into typed values. This specification and its
 [lexical rules and limits](rules.md) define the language. Implementations and tests follow them.
@@ -106,8 +106,9 @@ Write one document or an ordered stream as UTF-8. Emit one compose header per no
 stream and `---` before each document. An empty stream writes zero bytes. Validate and serialize before
 opening the destination. Preserve literal keys, types and include expressions.
 Emit explicit deep merge keys as `!deep-merge '<<<'`. Quote literal `<<<` keys.
-Never resolve references while writing. Reading written values must recover their types
-and contents. Reading written manifests evaluates their expressions.
+Writers preserve paths by default. They may [rebase paths](rules.md#writer-paths)
+or emit absolute paths. Never open referenced files. Reading written values recovers
+their types and contents. Reading written manifests evaluates their expressions.
 
 ---
 
