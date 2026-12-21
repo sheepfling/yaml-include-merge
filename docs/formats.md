@@ -414,8 +414,7 @@ budgets as other includes. Results are buffered lists, not streaming iterators. 
 returns `[]`; blank lines become empty rows, and rows may have different widths. Parsing
 errors include the source and physical line reported by the CSV reader.
 
-CSV dispatch through `!include` was part of an unpublished local prototype. This candidate
-requires `!include-table` so the table-shaped interpretation is visible in YAML.
+Use `!include-table` for CSV. A plain `!include` of a CSV file fails.
 
 The runnable [`include_csv.py`](../examples/include_csv.py) example shows the complete basic
 workflow, and its exact result is checked by `tests/test_examples.py`.

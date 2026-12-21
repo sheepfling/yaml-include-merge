@@ -4,7 +4,7 @@
 constructed source. It is a
 separate operation from JSON Pointer: its query is never appended to, parsed out of, or
 percent-decoded as part of a filename. JSONPath is a required dependency of the structured
-include implementation. When trying unreleased features, install from the matching checkout rather than an older PyPI release:
+include implementation in 0.1.2. To install from source, run the following in the repository root.
 
 ```shell
 python -m pip install .

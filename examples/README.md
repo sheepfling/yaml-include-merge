@@ -17,7 +17,7 @@ JSONPath for all names. The [round-trip tests](../tests/test_manifest_streams.py
 Pointer, JSONPath, source/glob collections, multi-document result shapes, text ranges, raw byte
 ranges, and table object options. [The worked guide](../docs/examples.md#select-values-with-object-options)
 shows the exact output, checked by [tests](../tests/test_selection_example.py).
-Install from a checkout containing this feature with `python -m pip install .`; older published versions lack these options.
+These options require 0.1.2 or later. Install from source with `python -m pip install .`.
 
 ## Simple README examples
 

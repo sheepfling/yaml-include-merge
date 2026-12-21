@@ -2,40 +2,37 @@
 
 ## 0.1.2 (unreleased)
 
-- Add `bundle()` and `yaml-compose-bundle` to copy a YAML stream and its filesystem
-  dependencies into a verified folder or ZIP with `main.yaml` as the entry point.
-- Accept native absolute paths in include markers. `dump` and `dump_all` preserve paths
-  by default or convert them to relative or absolute paths using an optional `source_root`.
-- Accept `!deep-merge '<<<'` as the explicit form of `<<<` in compose mode.
-  Use `DeepMerge()` as a writer key. Quoted string keys remain literal.
-  Reject unexpected tags on merge source lists instead of silently discarding them.
-- Write manifests with `dump` and `dump_all`. Use `Include` with a path or ordered
-  sources, document mode and selectors. `IncludeText`, `IncludeRaw` and `IncludeTable` emit
-  the corresponding tags. Writing a manifest never opens its referenced files.
-- Read complete YAML streams with `load_yaml_all` and `load_yaml_file_all`, or
-  `YamlConfigLoader.load_stream_all` and `load_file_all`. Each call returns a list and
-  shares one include budget across documents. Single-document APIs retain their behavior.
-- Add `sources` object mode on `!include` for ordered literal paths and explicit filesystem globs,
-  preserving one result per file and applying document mode and selection independently to
-  each completed source. Keep duplicates across entries, reject no-match globs, confine
-  traversal to allowed roots, and share a configurable `max_glob_steps` expansion budget.
-- Add options mappings across all include tags while preserving every scalar path literally,
-  including filenames containing `#` and `%`. `!include` supports mutually exclusive
-  plain `json_pointer` and `json_path` fields, separate from the source path.
-- Add text encoding and inclusive physical-line selection to `!include-text`, and offset/length
-  byte selection to `!include-raw`. Validate options before opening and charge complete reads
-  against existing budgets before selecting any range.
-- Add JSONPath selection via the required `python-jsonpath[strict]` dependency
-  using the `!include` option `json_path`,
-  with a strict RFC 9535 engine, always-list results, JSON-domain validation, configurable
-  input/result bounds, and isolated subprocess deadlines.
-- Add explicit `documents: all` on structured `!include` objects for YAML document streams, returning a document list
-  before optional selection. Keep ordinary `!include` single-document semantics, document-local
-  anchors, complete-stream validation, and shared include budgets. Retain the outer document
-  list for zero, one, or many documents so JSONPath can index and slice the whole stream.
-- Add plain JSON Pointer selection across structured mapping members, sequence elements,
-  JSONL/NDJSON records. Preserve full-source validation, include routes,
-  resolver confinement, and resource budgets before selection.
+### Composition and selection
+
+- Use `!include` with a literal `path` or ordered `sources`, including explicit filesystem
+  globs. Each file contributes one result. Duplicates are retained and unmatched globs fail.
+  The shared `max_glob_steps` budget limits traversal.
+- Select one value with `json_pointer` or a list of matches with `json_path`. Both apply
+  after validating each complete source. Scalar paths keep literal `#` and `%` characters.
+- Use `documents: all` for a YAML document list, including empty and single-document
+  streams. A selector addresses the whole list. Single-document defaults are unchanged.
+- Select inclusive text lines and encoding with `!include-text`, or byte offset and length
+  with `!include-raw`. File budgets still cover the whole source.
+- Use `!deep-merge '<<<'` as the explicit spelling of `<<<`. Quoted string keys remain literal.
+
+### Reading, writing and distribution
+
+- Read whole streams with `load_yaml_all`, `load_yaml_file_all` or the matching
+  `YamlConfigLoader` methods. Documents share one include budget and keep separate anchors.
+- Write manifests with `dump` and `dump_all` using `Include`, `IncludeText`, `IncludeRaw`,
+  `IncludeTable` and `DeepMerge()`. Preserve paths or convert them to relative or absolute
+  paths with `path_mode` and `source_root`.
+- Copy a configuration and its filesystem dependencies with `bundle()` or `yaml-compose-bundle`.
+  The folder or ZIP reloads from `main.yaml`. Bundles include complete source data, even
+  when selectors expose only a subset.
+- Add a [language specification draft](docs/sdc/README.md) and
+  [language-neutral conformance cases](docs/sdc/conformance.md).
+
+### Compatibility
+
+- The default installation now requires `python-jsonpath[strict]`. Each JSONPath query
+  runs in a subprocess with input, result and time limits.
+- Unexpected tags on merge source lists now raise an error. Use a standard YAML sequence.
 
 ## 0.1.1 (2026-10-28)
 

@@ -6,18 +6,15 @@ yaml-compose combines YAML documents using includes, mapping overlays and list i
 
 ## Python implementation
 
-[Version 0.1.1 on PyPI](https://pypi.org/project/yaml-compose/0.1.1/) supports scalar includes
-and configuration overlays. This checkout targets **0.1.2 (unreleased)**. The manifest writer,
-include options, JSON Pointer, JSONPath and multi-document YAML includes described below
-require this checkout. See the [changelog](CHANGELOG.md) for details.
+The manifest writer, structured includes, JSON Pointer, JSONPath, YAML streams and
+bundle utility require **yaml-compose 0.1.2 or later**. See the [changelog](CHANGELOG.md)
+for changes since [0.1.1](https://pypi.org/project/yaml-compose/0.1.1/).
 
-To try the 0.1.2 changes, install from this checkout:
+Install from a source checkout with Python 3.10 or later.
 
 ```shell
 python -m pip install .
 ```
-
-Python 3.10 or later is required.
 
 Create a base configuration:
 
