@@ -2,6 +2,8 @@
 
 ## Write a manifest from Python
 
+Run [write_manifest.py](../examples/write_manifest.py) to compare the YAML and resolved values.
+
 For handwritten YAML, use `<<<: !include defaults.yaml`. The writer uses the explicit
 form below. The tag identifies the operation and the quoted scalar supplies its key,
 just as in `!!merge '<<'`. A tag alone has no key text. Use `DeepMerge()` for the
@@ -64,6 +66,8 @@ references and evaluates queries at read time. Loading returns resolved data, so
 data again cannot recover the original references, comments or formatting.
 
 ### Choose include paths
+
+[writer_paths.py](../examples/writer_paths.py) writes and reloads all three modes.
 
 Both `dump` and `dump_all` accept `path_mode` and `source_root`.
 
@@ -144,7 +148,11 @@ The error prints the route from the root include site to the failing source. Cal
 including source, one-based line and column, tag, requested path, and resolved source when
 available.
 
+See [handle_errors.py](../examples/handle_errors.py) for two nested failures.
+
 ## Portable copies
+
+[portable_bundle.py](../examples/portable_bundle.py) moves both copies and reloads them after removing the originals.
 
 `bundle(source, destination)` returns the new folder's `main.yaml` or the ZIP path.
 Pass `compose=True` for a headerless compose file. Supply existing directories in
