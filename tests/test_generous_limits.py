@@ -46,7 +46,6 @@ def test_generous_query_profile_is_explicit_finite_and_independent() -> None:
         "max_input_depth": 256,
         "max_matches": 100_000,
         "max_output_bytes": 67_108_864,
-        "timeout_seconds": 10.0,
     }
     assert first == second and first is not second
     assert asdict(DEFAULT_JSONPATH_LIMITS) == baseline

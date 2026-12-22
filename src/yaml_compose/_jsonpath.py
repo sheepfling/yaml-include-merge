@@ -1,16 +1,12 @@
-"""Bounded JSON snapshots and subprocess execution for JSONPath support."""
+"""Bounded JSON snapshots and in-process evaluation for JSONPath support."""
 
 from __future__ import annotations
 
+import importlib
 import json
-import math
-import subprocess
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from importlib.resources import as_file, files
 from io import BytesIO
-from tempfile import TemporaryFile
 from typing import cast
 
 
@@ -28,9 +24,7 @@ class JsonPathLimits:
     can expand aliases or produce many repeated matches. They do not replace
     the source limits.
 
-    The timeout is a subprocess execution deadline, including imports and
-    compilation. Input validation runs before that deadline. These bounds
-    are resource controls, not a hard memory guarantee or an OS sandbox.
+    Queries run in the caller without a deadline. Use trusted queries.
     """
 
     max_query_bytes: int = 16_384
@@ -39,7 +33,6 @@ class JsonPathLimits:
     max_input_depth: int = 128
     max_matches: int = 10_000
     max_output_bytes: int = 8_388_608
-    timeout_seconds: float = 2.0
 
     @classmethod
     def generous(cls) -> JsonPathLimits:
@@ -55,7 +48,6 @@ class JsonPathLimits:
             max_input_depth=256,
             max_matches=100_000,
             max_output_bytes=64 * 1024 * 1024,
-            timeout_seconds=10.0,
         )
 
     def __post_init__(self) -> None:
@@ -71,15 +63,6 @@ class JsonPathLimits:
             value: object = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(f"JSONPath {name} must be a positive integer")
-        timeout = self.timeout_seconds
-        if type(timeout) not in (int, float):
-            raise ValueError("JSONPath timeout_seconds must be a positive finite number")
-        try:
-            representable_timeout = float(timeout)
-        except OverflowError as exc:
-            raise ValueError("JSONPath timeout_seconds must be a positive finite number") from exc
-        if not 0 < representable_timeout < math.inf:
-            raise ValueError("JSONPath timeout_seconds must be a positive finite number")
 
 
 DEFAULT_JSONPATH_LIMITS = JsonPathLimits()
@@ -179,9 +162,34 @@ def _snapshot(value: object, limits: JsonPathLimits) -> bytes:
             return output.getvalue()
 
 
-def _reject_constant(value: str) -> object:
-    """Reject non-JSON constants accepted by Python's permissive decoder."""
-    raise ValueError(f"non-JSON number {value}")
+def _evaluate(query: str, document: str, max_matches: int, max_output_bytes: int) -> bytes:
+    """Evaluate a query and serialize its complete, size-limited nodelist."""
+    from jsonpath import JSONPathEnvironment
+
+    # Require the strict regex dependency even for queries without filters.
+    importlib.import_module("regex")
+    compiled = JSONPathEnvironment(strict=True).compile(query)
+    output = BytesIO()
+    encoder = json.JSONEncoder(ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+
+    def append(chunk: bytes) -> None:
+        """Enforce the budget before retaining another output chunk."""
+        if output.tell() + len(chunk) > max_output_bytes:
+            raise ValueError(f"JSONPath maximum output bytes ({max_output_bytes}) exceeded")
+        output.write(chunk)
+
+    append(b"[")
+    # Pass JSON text, not a decoded scalar string: the engine interprets str
+    # input as JSON data and would otherwise decode scalar values a second time.
+    for index, match in enumerate(compiled.finditer(document)):
+        if index >= max_matches:
+            raise ValueError(f"JSONPath maximum matches ({max_matches}) exceeded")
+        if index:
+            append(b",")
+        for chunk in encoder.iterencode(match.obj):
+            append(chunk.encode("ascii"))
+    append(b"]")
+    return output.getvalue()
 
 
 def select_jsonpath(value: object, query: str, limits: JsonPathLimits) -> list[object]:
@@ -190,9 +198,8 @@ def select_jsonpath(value: object, query: str, limits: JsonPathLimits) -> list[o
     Duplicate matches and their order are preserved. Only exact builtin JSON
     types are accepted; tuples, YAML sets, timestamps, non-string object keys,
     non-finite numbers, custom subclasses, and cyclic aliases are rejected.
-    The required ``python-jsonpath[strict]`` engine executes in an isolated
-    subprocess. Missing dependencies, invalid queries, and exceeded limits
-    raise ``ValueError``. No application-supplied query is evaluated as Python.
+    The strict engine runs in-process without a timeout. Invalid queries,
+    missing dependencies and exceeded limits raise ``ValueError``.
     """
     if type(limits) is not JsonPathLimits:
         raise TypeError("jsonpath_limits must be a JsonPathLimits instance")
@@ -207,48 +214,11 @@ def select_jsonpath(value: object, query: str, limits: JsonPathLimits) -> list[o
     if len(query_bytes) > limits.max_query_bytes:
         raise ValueError(f"JSONPath maximum query bytes ({limits.max_query_bytes}) exceeded")
     document = _snapshot(value, limits)
-    header = json.dumps(
-        {"query": query, "max_matches": limits.max_matches, "max_output_bytes": limits.max_output_bytes},
-        ensure_ascii=True,
-    ).encode("ascii")
-    worker = files("yaml_compose").joinpath("_jsonpath_worker.py")
-    # Temporary files keep subprocess.run from accumulating unbounded pipes in
-    # parent memory. The worker also checks output size while serializing it.
-    with as_file(worker) as path, TemporaryFile() as source, TemporaryFile() as output, TemporaryFile() as errors:
-        source.write(header + b"\n")
-        source.write(document)
-        source.seek(0)
-        try:
-            completed = subprocess.run(
-                [sys.executable, "-I", str(path)],
-                stdin=source,
-                stdout=output,
-                stderr=errors,
-                timeout=limits.timeout_seconds,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            # subprocess.run kills and reaps the worker before raising.
-            raise ValueError(f"JSONPath execution timeout ({limits.timeout_seconds} seconds) exceeded") from exc
-        except OverflowError as exc:
-            raise ValueError("JSONPath execution timeout cannot be represented by this runtime") from exc
-        except OSError as exc:
-            raise ValueError("JSONPath worker could not be started") from exc
-        if completed.returncode != 0:
-            errors.seek(0)
-            detail = errors.read(2048).decode("utf-8", errors="replace").strip()
-            raise ValueError(f"JSONPath worker failed: {detail or f'exit status {completed.returncode}'}")
-        output.seek(0)
-        encoded = output.read(limits.max_output_bytes + 1)
-    if len(encoded) > limits.max_output_bytes:
-        raise ValueError(f"JSONPath maximum output bytes ({limits.max_output_bytes}) exceeded")
     try:
-        result: object = json.loads(encoded, parse_constant=_reject_constant)
-    except (ValueError, RecursionError) as exc:
-        raise ValueError("JSONPath worker returned invalid JSON") from exc
-    if not isinstance(result, list):
-        raise ValueError("JSONPath worker returned an invalid result list")
-    matches = cast(list[object], result)
-    if len(matches) > limits.max_matches:
-        raise ValueError(f"JSONPath maximum matches ({limits.max_matches}) exceeded")
-    return matches
+        encoded = _evaluate(query, document.decode("ascii"), limits.max_matches, limits.max_output_bytes)
+        return cast(list[object], json.loads(encoded))
+    except ValueError:
+        raise
+    except Exception as exc:
+        # Normalize backend exceptions for the loader's include diagnostics.
+        raise ValueError(f"JSONPath evaluation failed: {type(exc).__name__}: {str(exc)[:512]}") from exc

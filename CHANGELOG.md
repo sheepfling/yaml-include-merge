@@ -30,8 +30,9 @@
 
 ### Compatibility
 
-- The default installation now requires `python-jsonpath[strict]`. Each JSONPath query
-  runs in a subprocess with input, result and time limits.
+- The default installation now requires `python-jsonpath[strict]`. JSONPath runs in-process
+  with input and result limits. Use trusted queries. The pre-release
+  `JsonPathLimits.timeout_seconds` option has been removed.
 - Unexpected tags on merge source lists now raise an error. Use a standard YAML sequence.
 
 ## 0.1.1 (2026-10-28)

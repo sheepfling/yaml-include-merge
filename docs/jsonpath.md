@@ -85,15 +85,11 @@ counts toward the input limits. Evaluation uses a serialized snapshot; matches a
 as ordinary JSON-compatible Python values without preserving source object or alias identity.
 Raw bytes are outside this input domain. Text include mappings do not accept JSON selectors.
 
-## Evaluation limits and process requirements
+## Evaluation limits
 
-Each selection uses a fresh isolated Python subprocess. It runs the same interpreter with
-`-I`: dependencies must be installed in that interpreter's environment, not supplied through
-`PYTHONPATH`, the current directory, or user-site packages. Standard virtual environments are
-supported. The runtime must permit launching a Python subprocess and reading the packaged
-worker file. Embedded or frozen Python applications without that capability are not supported.
-The subprocess provides a killable execution deadline, not a speed optimization. There is
-startup and serialization overhead for every query; this is not a streaming reader.
+Use trusted queries. JSONPath runs in the calling process without a timeout.
+Expensive filters and regular expressions can block the caller or consume
+substantial memory before producing a match.
 
 Source-byte limits bound reading the original file. Separately, `JsonPathLimits` bounds the
 parsed value presented to the query and its results: aliases can expand and a small query
@@ -103,10 +99,9 @@ whole nested include tree; `JsonPathLimits` applies to each selection. A tiny YA
 with repeated aliases can yield a large expanded query input, and selecting the same value
 many times can yield a large result even when the source fits its byte budget.
 
-Use `include_limits` to control how many files/bytes may be read and how deeply includes
-may nest. Use `jsonpath_limits` to control query input depth/nodes, match count/output size,
-and execution time. Both are enforced: selecting a small result never excuses an oversized
-source, and allowing a large source never disables the query deadline.
+Use `include_limits` for file count, source bytes and include depth.
+Use `jsonpath_limits` for query size, input size and depth, match count and result size.
+Exceeding a limit fails the selection without returning partial results.
 
 The default immutable `JsonPathLimits` profile is:
 
@@ -118,7 +113,6 @@ The default immutable `JsonPathLimits` profile is:
 | `max_input_depth`  | 128       | Nested input depth, with the root at depth zero         |
 | `max_matches`      | 10,000    | Number of matched values                                |
 | `max_output_bytes` | 8,388,608 | Serialized result list bytes                            |
-| `timeout_seconds`  | 2.0       | Evaluation subprocess deadline, including engine import |
 
 Pass a profile to `load_yaml_file`, `load_yaml_compose`, `load_yaml_dispatch`, or
 `YamlConfigLoader` with `jsonpath_limits=`. Nested includes inherit the same profile. For example:
@@ -127,22 +121,9 @@ Pass a profile to `load_yaml_file`, `load_yaml_compose`, `load_yaml_dispatch`, o
 from yaml_compose import JsonPathLimits, YamlConfigLoader
 
 loader = YamlConfigLoader(
-    jsonpath_limits=JsonPathLimits(max_matches=1000, timeout_seconds=5.0),
+    jsonpath_limits=JsonPathLimits(max_matches=1000),
 )
 ```
-
-All bounds must be positive and finite; they cannot be disabled with `None`. Limits apply to
-one selection, not cumulatively to all queries in a document. Input validation and serialization
-run in the caller before the evaluation deadline starts. Operating-system process creation
-itself may not be interruptible. An evaluation deadline kills and reaps the subprocess rather
-than leaving a background query running. Output is collected only after successful evaluation;
-errors do not return a truncated match list.
-
-These are input/result bounds and a process deadline, **not a hard memory sandbox**. The engine
-can allocate intermediate structures or perform expensive regular-expression work before
-producing matches. The deadline limits how long that evaluation process can continue, but
-cannot guarantee a peak-memory bound or make arbitrary untrusted workloads harmless. Existing
-YAML parsing and caller-supplied constructors are also outside this evaluation deadline.
 
 ## Larger trusted configurations
 

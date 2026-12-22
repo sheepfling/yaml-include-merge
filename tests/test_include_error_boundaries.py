@@ -33,10 +33,8 @@ def test_public_route_identity_and_legacy_pickle_reference_survive_internal_extr
     ("message", "hint"),
     [
         ("JSONPath maximum input bytes (1) exceeded", True),
-        ("JSONPath execution timeout (2.0 seconds) exceeded", True),
-        ("JSONPath worker failed: ValueError: maximum matches (1) exceeded", True),
-        ("JSONPath worker failed: JSONPathSyntaxError: invalid query '$.maximum'", False),
-        ("JSONPath execution timeout cannot be represented by this runtime", False),
+        ("JSONPath maximum matches (1) exceeded", True),
+        ("JSONPath evaluation failed: JSONPathSyntaxError: invalid query '$.maximum'", False),
         ("JSONPath input object member names must be strings", False),
     ],
 )

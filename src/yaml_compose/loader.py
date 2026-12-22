@@ -579,13 +579,7 @@ class IncludeLoader(SafeLoader):
                 if (
                     spec.json_path is not None
                     and isinstance(exc, ValueError)
-                    and detail.startswith(
-                        (
-                            "JSONPath maximum ",
-                            "JSONPath execution timeout (",
-                            "JSONPath worker failed: ValueError: maximum ",
-                        )
-                    )
+                    and detail.startswith("JSONPath maximum ")
                 ):
                     detail += (
                         "; for larger trusted inputs configure jsonpath_limits=JsonPathLimits.generous(); "

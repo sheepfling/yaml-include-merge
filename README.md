@@ -116,9 +116,9 @@ enabled: !include {path: catalog.json, json_path: '$.items[?@.enabled == true]'}
 ```
 
 `json_path` always returns a list, even with zero or one match. JSONPath and JSON Pointer
-are mutually exclusive options on `!include`, separate from the literal path. See
-[JSONPath selection](docs/jsonpath.md) for strict syntax, supported values, resource limits,
-dependency and subprocess requirements.
+are mutually exclusive options on `!include`, separate from the literal path. Use trusted queries.
+JSONPath runs in-process without a timeout. See [JSONPath selection](docs/jsonpath.md)
+for strict syntax, supported values and size limits.
 
 ## Include other files
 
