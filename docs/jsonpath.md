@@ -1,14 +1,9 @@
 # JSONPath selection
 
 `json_path` on an `!include` options mapping selects a list of values from a fully
-constructed source. It is a
-separate operation from JSON Pointer: its query is never appended to, parsed out of, or
-percent-decoded as part of a filename. JSONPath is a required dependency of the structured
-include implementation in 0.1.2. To install from source, run the following in the repository root.
-
-```shell
-python -m pip install .
-```
+constructed source. Keep the query separate from the filename. Use either
+`json_path` or `json_pointer` on one include. The [default installation](../README.md#python-implementation)
+includes JSONPath starting with 0.1.2.
 
 The package requires [python-jsonpath](https://jg-rp.github.io/python-jsonpath/) with its `strict`
 extra and `JSONPathEnvironment(strict=True)`. The upstream engine implements

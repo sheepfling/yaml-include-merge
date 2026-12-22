@@ -1,8 +1,8 @@
 # Releasing
 
-Use the same provider-neutral release pattern as
-[mdrepo](https://github.com/sheepfling/mdrepo/blob/main/scripts/release.py): derive the
-version from Git tags, build the distributions, validate them with Twine, then upload.
+The [release workflow](../.github/workflows/release.yml) publishes `yaml-compose` to
+PyPI when a stable GitHub Release is published. Merging a PR or pushing a tag alone
+runs CI without uploading distributions.
 
 ## Validate the candidate
 
@@ -11,9 +11,10 @@ before choosing the next version. GitHub Releases can lag behind PyPI. For examp
 `0.1.1` shipped on PyPI on 2026-10-28. Publishing a GitHub release to fill a historical
 gap can trigger another upload of an existing version.
 
-Keep the target version marked unreleased in the [changelog](../CHANGELOG.md) during
-qualification. Use a clean checkout with full tag history and record the commit and
-development version alongside the results.
+During development, keep the target version marked unreleased in the
+[changelog](../CHANGELOG.md). In the finalization PR, set the planned release date
+in UTC and check the installation instructions. If publication slips, update the date
+and rerun checks. Use a clean checkout with full tag history.
 
 ```shell
 git rev-parse HEAD
@@ -27,12 +28,21 @@ python -m pip install -e ".[dev]"
 python -m scripts.ci
 ```
 
-Confirm the supported-Python CI matrix is green for the same commit. If the candidate
-changes, including final edits to the changelog, repeat validation on the new tip.
-After release approval, create a `vX.Y.Z` tag on the release
-commit; `setuptools-scm` supplies the package version from that tag.
+## Publish through GitHub
 
-## Build the tagged version
+1. Merge the finalization PR. Confirm the supported-Python CI matrix passed on the
+   exact commit on `main` you intend to tag, including any final documentation edits.
+2. Verify the [PyPI project publisher](https://pypi.org/manage/project/yaml-compose/settings/publishing/)
+   matches owner `sheepfling`, repository `yaml-include-merge`, workflow `release.yml`
+   and environment `pypi`. See [Trusted Publishers](https://docs.pypi.org/trusted-publishers/adding-a-publisher/).
+3. After approval, create and push the annotated `vX.Y.Z` tag on that commit.
+   `setuptools-scm` derives the distribution version from the tag.
+4. Publish a stable GitHub Release for that tag. The workflow reruns CI, builds both
+   distributions, checks them with Twine, smoke-tests the wheel and uploads to PyPI.
+5. Check the publish job and both files on PyPI. Install the exact version in a fresh
+   environment with `python -m pip install "yaml-compose==X.Y.Z"` and run `python -m pip check`.
+
+## Build the tagged version locally
 
 Check out the tag and reinstall the project so its installed metadata reflects that
 checkout. Set `RELEASE_TAG` to the tag being released, then run:
@@ -50,17 +60,6 @@ source-archive files in `dist/`, builds a fresh pair, and runs strict Twine vali
 It passes that resolved version to the build backend, as mdrepo does. Use `--output`
 to select a different distribution directory.
 
-## Publish
-
-Upload the validated files with the usual packaging tools:
-
-```shell
-python -m twine upload dist/*
-```
-
-The GitHub release workflow calls the same helper after CI, smoke-tests the installed
-wheel, and publishes the built files using the `pypi` environment. Configure its
-[PyPI Trusted Publisher](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
-for `release.yml` before publishing a GitHub release. A
-[pending publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
-can be used for a new PyPI project. The helper also works outside GitHub Actions.
+For an approved manual release, confirm the version is absent from PyPI and no
+automated upload is active. Upload only the validated pair from a clean output directory
+with `python -m twine upload dist/*.whl dist/*.tar.gz`.
