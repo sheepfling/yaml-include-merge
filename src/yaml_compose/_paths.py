@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
-from ._search import DEFAULT_INCLUDE_SEARCH, IncludeSearch, is_explicit_relative, search_locations
+from ._search import DEFAULT_INCLUDE_SEARCH as _DEFAULT_INCLUDE_SEARCH
+from ._search import IncludeSearch
+from ._search import is_explicit_relative as _is_explicit_relative
+from ._search import search_locations as _search_locations
 
 
 def resolve_include_file(
@@ -14,7 +17,7 @@ def resolve_include_file(
     search_paths: Iterable[Path],
     allowed_roots: Iterable[Path],
     *,
-    include_search: IncludeSearch = DEFAULT_INCLUDE_SEARCH,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
 ) -> Path:
     """Resolve a local include against its parent, search paths, or absolute path.
 
@@ -33,13 +36,13 @@ def resolve_include_file(
     candidates: list[Path] = []
     if requested.is_absolute():
         candidates.append(requested)
-    elif is_explicit_relative(name):
+    elif _is_explicit_relative(name):
         if current_file is None:
             raise ValueError("explicit relative includes require an including source")
         candidates.append(current_file.parent / requested)
     else:
         local = current_file.parent if current_file is not None else None
-        candidates.extend(root / requested for root in search_locations(local, search_paths, include_search))
+        candidates.extend(root / requested for root in _search_locations(local, search_paths, include_search))
 
     for candidate in candidates:
         try:

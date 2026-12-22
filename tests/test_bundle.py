@@ -7,7 +7,6 @@ import pytest
 import yaml
 
 from yaml_compose import IncludeLimits, bundle, load_yaml_file, load_yaml_file_all
-from yaml_compose._bundle import main
 
 
 @pytest.mark.parametrize("archive", [False, True])
@@ -132,17 +131,15 @@ def test_limits_and_existing_outputs(tmp_path: Path) -> None:
     assert archive.read_bytes() == b"original"
 
 
-def test_cli_and_ordinary_yaml(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_ordinary_stream_is_copied_verbatim(tmp_path: Path) -> None:
     source = tmp_path / "simple.yaml"
     source.write_bytes(b"# untouched\na: 1\n---\nb: 2")
     output = tmp_path / "nested" / "out"
-    assert main([str(source), str(output)]) == 0
-    assert capsys.readouterr().out.strip() == str(output / "main.yaml")
-    assert (output / "main.yaml").read_bytes() == source.read_bytes()
-    with pytest.raises(SystemExit) as caught:
-        main([str(source), str(output)])
-    assert caught.value.code == 1
-    assert "already exists" in capsys.readouterr().err
+    entry = bundle(source, output)
+    assert entry == output / "main.yaml"
+    assert entry.read_bytes() == source.read_bytes()
+    with pytest.raises(FileExistsError, match="already exists"):
+        bundle(source, output)
 
 
 def test_symlinks_are_confined_and_materialized(tmp_path: Path) -> None:

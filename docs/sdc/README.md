@@ -1,6 +1,6 @@
 # yaml-compose
 
-Language specification · Draft 5
+Language specification · Draft 1
 
 yaml-compose combines YAML documents into typed values. This specification and its
 [lexical rules and limits](rules.md) define the language. Implementations and tests follow them.
@@ -63,14 +63,16 @@ A suffix `?` marks an optional field or group.
 !include-raw    { path, offset?, length? }
 ```
 
-Validate fields before lookup. Reject duplicates, unknown fields, merges and nested operations.
+Require literal, correctly typed options before lookup. Reject duplicates, unknown fields, merges and nested operations.
 `sources` is a nonempty ordered list of paths, `{path}` or `{glob}` entries.
-Only explicit globs expand. Keep `#` and `%` literal.
+Only explicit globs expand. Keep `#` and `%` literal. A scalar path and a single
+`path` option identify the same file.
 
 ## S5. Selection
 
 Read and validate each complete file, then select once per file. A single path returns
-its result. `sources` returns one result per file, preserving nesting.
+its result. `sources` returns one result per file, preserving nesting. Validate even
+unselected data. The result must satisfy the enclosing operation without coercion.
 
 YAML defaults to `documents: single`. Only YAML accepts `documents: all`, which selects
 over the read-all list. The table shows results for documents `1` and `2`.

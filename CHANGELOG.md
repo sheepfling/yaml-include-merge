@@ -2,6 +2,9 @@
 
 ## 0.1.2 (unreleased)
 
+This release adds selection within included files, multi-document YAML, manifest writing
+and portable bundles.
+
 ### Composition and selection
 
 - Use `!include` with a literal `path` or ordered `sources`, including explicit filesystem
@@ -22,7 +25,7 @@
 - Write manifests with `dump` and `dump_all` using `Include`, `IncludeText`, `IncludeRaw`,
   `IncludeTable` and `DeepMerge()`. Preserve paths or convert them to relative or absolute
   paths with `path_mode` and `source_root`.
-- Copy a configuration and its filesystem dependencies with `bundle()` or `yaml-compose-bundle`.
+- Copy a configuration and its filesystem dependencies with `bundle()`.
   The folder or ZIP reloads from `main.yaml`. Bundles include complete source data, even
   when selectors expose only a subset.
 - Add a [language specification draft](docs/sdc/README.md) and
@@ -31,8 +34,7 @@
 ### Compatibility
 
 - The default installation now requires `python-jsonpath[strict]`. JSONPath runs in-process
-  with input and result limits. Use trusted queries. The pre-release
-  `JsonPathLimits.timeout_seconds` option has been removed.
+  with input and result limits. Use trusted queries because there is no query timeout.
 - Unexpected tags on merge source lists now raise an error. Use a standard YAML sequence.
 
 ## 0.1.1 (2026-10-28)

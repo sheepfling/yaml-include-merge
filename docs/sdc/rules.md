@@ -1,6 +1,6 @@
 # Lexical rules and limits
 
-Part of the [yaml-compose specification](README.md), Draft 5.
+Part of the [yaml-compose specification](README.md), Draft 1.
 
 ## S1–S2. YAML
 
@@ -31,11 +31,12 @@ A merge source list requires the standard sequence tag, implicit or explicit.
 A list-valued include stays one expression. Replace and spread wrappers take exactly one item.
 
 Paths, patterns, encodings and queries require nonempty strings. Scalar paths use literal
-text. Pointer uses plain RFC 6901 syntax. Empty selects root. Preserve empty tokens.
+text. Pointer uses plain RFC 6901 syntax with exact string keys. Empty selects root. Preserve empty tokens.
 Decode `~1` then `~0`. Reject malformed escapes, scalar traversal and out-of-range indices.
 List indices match `0|[1-9][0-9]*`. Present null succeeds.
 
-Use strict RFC 9535 including filters. Require JSON-compatible values throughout the input.
+Selectors apply only to structured `!include` sources. Use strict RFC 9535 including filters.
+Require JSON-compatible values throughout the input.
 Object wildcard order is unspecified.
 
 ## S6. Formats
@@ -67,10 +68,10 @@ Skip directory symlinks during wildcard descent. Use the first matching location
 Sort distinct file spellings by Unicode scalar order per glob. Keep repeats across entries.
 No match fails.
 
-| Default scope | Limits                                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| Root load     | Depth 32, 1,024 reads, 8 MiB per file, 64 MiB total, 100,000 glob steps                                         |
-| Each JSONPath | Query 16 KiB, serialized input and output 8 MiB each, 100,000 input nodes, depth 128, 10,000 matches, 2 seconds |
+| Default scope | Limits                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| Root load     | Depth 32, 1,024 reads, 8 MiB per file, 64 MiB total, 100,000 glob steps                              |
+| Each JSONPath | Query 16 KiB, serialized input and output 8 MiB each, 100,000 input nodes, depth 128, 10,000 matches |
 
 Root depth and include cost start at zero. Charge every include read in full, including
 repeats. Count glob location setup, directory/pattern states and examined entries.

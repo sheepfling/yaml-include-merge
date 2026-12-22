@@ -1,4 +1,4 @@
-# Included document formats
+# Included document formats in Python
 
 `yaml-compose` uses YAML as its composition language. An including YAML document owns the
 `!include`, `!include-table`, `!include-text`, `!include-raw`, merge, `!delete`, `!replace`,
@@ -34,11 +34,9 @@ standard JSON parser and deeply nested input may reach Python's recursion limit.
 
 ## Include options and selection
 
-Every include tag accepts either a scalar literal path or an options mapping with a
-`path` string. `!include` additionally accepts a nonempty `sources` list instead of `path`.
-The scalar form is unchanged: `!include "config#blue%20.yaml"` opens that exact
-local name. It does not split `#`, percent-decode names, or interpret URI references. The
-mapping form keeps the path and any selector separate:
+[S4 and S5](sdc/README.md#s4-includes) define the fields, result shapes and validation
+order. [Lexical rules](sdc/rules.md) cover path literals, selectors, ranges and portable
+formats. The examples below use the Python adapters.
 
 ```yaml
 %LOADER YamlCompose
@@ -50,22 +48,8 @@ steps: [prepare, !spread [!include {path: workflow.yaml, json_pointer: /steps}],
 enabled: !include {path: catalog.json, json_path: '$.items[?@.enabled == true]'}
 ```
 
-The supported fields are deliberately specific to each tag:
-
-| Tag              | Fields beyond the source                    |
-| ---------------- | ------------------------------------------- |
-| `!include`       | `documents`, `json_pointer` or `json_path`  |
-| `!include-table` | None                                        |
-| `!include-text`  | `encoding`, `lines: {start: ..., end: ...}` |
-| `!include-raw`   | `offset`, `length`                          |
-
-Options must be literal values of the documented types. Unknown fields, duplicate fields,
-wrong types, and both JSON selectors together are errors before opening the source. Include
-specifications do not evaluate custom tags or YAML merge expressions. Booleans are not
-accepted as integer offsets or line numbers. `path` must be a nonempty string in a mapping;
-`{path: filename}` is equivalent to the existing scalar path form under default construction.
-A trusted custom loader's `construct_scalar` override still applies to scalar references;
-mapping fields remain inert literals.
+A trusted Python loader can override `construct_scalar` for scalar references.
+Mapping fields remain inert literals.
 
 The local path uses the existing resolver and host-platform path policy. Windows fully
 qualified drive and UNC paths remain subject to `allow_absolute_includes` and allowed roots;
@@ -77,22 +61,9 @@ backslashes literally, for example `path: 'C:\configs\config#blue.yaml'`.
 
 ### Select part of an include
 
-`json_pointer` uses the plain string form of [JSON Pointer (RFC 6901)](https://www.rfc-editor.org/rfc/rfc6901).
-The small built-in pointer evaluator needs no optional dependency. It selects from the
-completed included value before that value is inserted, merged, or spread into its parent document:
-
-- `""` selects the entire value, including a scalar or `null`. Omitting a selector also includes
-  the whole value. `/` selects the mapping key that is the empty string.
-- `/arrays/kbr` follows exact string mapping keys. Keys are not coerced: a YAML integer key
-  `1` is different from the string key `"1"`.
-- `/items/0` selects the first sequence element. Indexes are zero-based ASCII decimal integers,
-  without leading zeroes except `0` itself. Negative indexes, `-`, slices, wildcards, filters,
-  and out-of-range indexes are errors.
-- Escape a literal `/` in a key as `~1` and a literal `~` as `~0`. For example, `/a~1b/m~0n`
-  selects key `m~n` inside key `a/b`. Invalid `~` escapes are rejected.
-- This is not a URI fragment. Do not add a leading `#`. Spaces, Unicode, `#`, and percent signs
-  are literal characters in the pointer string. `/space%20key` selects the key `space%20key`,
-  while `/space key` selects `space key`. `/☃` selects `☃` without percent encoding.
+The built-in JSON Pointer evaluator uses exact string keys. For example, a YAML integer
+key `1` differs from the string key `"1"`. Use `/a~1b/m~0n` for key `m~n` inside `a/b`.
+A space in a key stays a space. The pointer `/space%20key` selects the literal key `space%20key`.
 
 JSONL and NDJSON are lists of parsed records: `/2/name` selects the `name` member in the third
 record. Custom mapping values and list/tuple sequences follow the same rules. Other custom
@@ -100,20 +71,10 @@ Python objects have no implicit attribute lookup. YAML aliases are followed
 through the constructed value; evaluation takes one step per pointer token, so a cyclic alias
 does not cause an unbounded walk. Existing restrictions on cyclic mapping overlays still apply.
 
-The selected value must satisfy the operation that consumes it. `<<<` and `<<` require mapping
-sources, and `!spread` requires a sequence. Selecting a scalar does not convert it to a mapping
-or sequence. Errors identify the include path, selector, and include-site mark; nested errors
-preserve the include route.
+Errors identify the path, selector and include site. Nested errors preserve the include route.
+Resolvers receive only the literal path. The returned identity controls format dispatch,
+confinement and cycle checks.
 
-The complete source is read, parsed, and validated before selection. Nested YAML includes and
-composition finish first. Unselected malformed data and nested include cycles still fail. All
-source bytes and nested reads count toward the existing limits, even when the result is small.
-Repeated includes count as separate reads as before. Resolvers receive only the literal path;
-their returned source identity still controls format dispatch, confinement, and cycle checks.
-
-Use the separate `json_path` option for explicit JSONPath queries. It uses the default-installed
-strict engine with an always-list result, JSON-compatible input requirements, and per-selection limits
-described below. These selectors are mutually exclusive and supported only on `!include`.
 See [JSONPath selection](jsonpath.md) for filters, slices, functions, and limits.
 
 ### YAML document streams

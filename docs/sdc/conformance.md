@@ -1,7 +1,11 @@
-# Conformance
+# Cross-language conformance
 
 [The specification](README.md) governs all implementations. Each line of [cases.jsonl](cases.jsonl)
 is one independent case. Compare typed results or rejection. Record unsupported cases separately.
+
+Use the same cases for every language binding. Each runner translates the operations
+below to its native API and encodes the result using the table. Report the case ID,
+implementation version and outcome (pass, fail, unsupported or runner error).
 
 ## Run a case
 
@@ -42,5 +46,8 @@ diagnostic priority or verify resource cleanup.
 S/D/C 0.8 contributed 34 shared cases from `portable-v1.json` and 31 adapted cases from
 `selection-v1.json`. The remaining 41 begin at `dispatch-tag`.
 
-The [Python adapter](../../tests/test_specification.py) runs with
-`python -m pytest -q tests/test_specification.py`.
+## Python binding
+
+The [Python runner](../../tests/test_specification.py) uses `dump_all`, `load_yaml_file`
+and `load_yaml_file_all`. Run `python -m pytest -q tests/test_specification.py` from
+the repository root. Other bindings can use the corpus without Python or pytest.

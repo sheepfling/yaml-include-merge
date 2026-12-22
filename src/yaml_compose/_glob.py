@@ -7,7 +7,8 @@ import os
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
-from ._search import is_explicit_relative, search_locations
+from ._search import is_explicit_relative as _is_explicit_relative
+from ._search import search_locations as _search_locations
 from .resolver import FileRoot, FileSource, IncludeRequest, MemorySource
 
 
@@ -128,12 +129,12 @@ def expand_include_glob(
         locations = (prefix,)
     else:
         local = request.including.path.parent if isinstance(request.including, FileSource) else None
-        if is_explicit_relative(request.name):
+        if _is_explicit_relative(request.name):
             if local is None:
                 raise ValueError("explicit relative globs require an including source")
             bases = (local,)
         else:
-            bases = search_locations(local, search, request.include_search)
+            bases = _search_locations(local, search, request.include_search)
         locations = tuple(base / prefix for base in bases)
     for location in locations:
         matches = _matches_at(location, remaining, roots, step, max_matches)

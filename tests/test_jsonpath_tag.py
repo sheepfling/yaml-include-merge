@@ -28,7 +28,7 @@ def capture_selection(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, str
         calls.append((value, query, limits))
         return [value]
 
-    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
     return calls
 
 
@@ -84,7 +84,7 @@ def test_errors_keep_query_and_include_route(monkeypatch: pytest.MonkeyPatch) ->
     def fail(value: object, query: str, limits: JsonPathLimits) -> list[object]:
         raise ValueError("test engine failure")
 
-    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", fail)
+    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", fail)
     root = MemoryRoot("routes")
     with pytest.raises(yaml.YAMLError, match="cannot select") as caught:
         load_yaml_compose(
