@@ -1,3 +1,5 @@
+# setuptools-scm includes tracked example fixtures used by the source tests.
+# Never collect arbitrary local files from examples/ (such as private .env files).
 include .gitignore
 include .pre-commit-config.yaml
 include quality-gates.toml
@@ -5,6 +7,6 @@ include LICENSE
 include CHANGELOG.md
 recursive-include .github *.yml
 recursive-include docs *.md
-prune examples
 recursive-include scripts *.py
 recursive-include tests *.py
+include docs/sdc/cases.jsonl

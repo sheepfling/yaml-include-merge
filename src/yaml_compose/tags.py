@@ -11,7 +11,7 @@ COMPOSE_LOADER_TAG = "YamlCompose"
 """Value of ``%LOADER`` that opts a document into yaml-compose behavior."""
 
 INCLUDE_TAG = "!include"
-"""Tag that loads a structured YAML or registered-format document."""
+"""Tag that loads one structured document, or an explicit YAML document list."""
 
 INCLUDE_TABLE_TAG = "!include-table"
 """Tag that loads a CSV source as ordered rows of strings."""
@@ -37,12 +37,16 @@ MERGE_KEY = "<<"
 DEEP_MERGE_KEY = "<<<"
 """Mapping key for a recursive merge from an anchor or included file."""
 
+DEEP_MERGE_TAG = "!deep-merge"
+"""Local tag for an explicit recursive merge key."""
+
 MERGE_TAG = "tag:yaml.org,2002:merge"
 """Canonical YAML tag assigned to the ``<<`` merge key."""
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
     "DEEP_MERGE_KEY",
+    "DEEP_MERGE_TAG",
     "DELETE_TAG",
     "INCLUDE_RAW_TAG",
     "INCLUDE_TABLE_TAG",

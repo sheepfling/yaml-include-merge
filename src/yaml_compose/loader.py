@@ -14,25 +14,40 @@ from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
-from typing import Generic, NamedTuple, NoReturn, TextIO, cast, overload
+from typing import Generic, NamedTuple, TextIO, cast, overload
 
 import yaml
 from yaml import MappingNode, Node, SafeLoader, ScalarNode, SequenceNode
 from yaml.constructor import ConstructorError
-from yaml.error import MarkedYAMLError
 from yaml.resolver import BaseResolver
 
+from ._bundle_tree import BundleTree as _BundleTree
 from ._compat import _TypeVar
+from ._glob import expand_include_glob as _expand_include_glob
+from ._include_errors import IncludeRouteFrame, get_include_route
+from ._include_errors import attach_include_route as _attach_include_route
+from ._include_errors import include_error as _include_error
+from ._include_specs import IncludeSpec as _IncludeSpec
+from ._include_specs import parse_include_spec as _parse_include_spec
+from ._include_specs import parse_many_include_spec as _parse_many_include_spec
+from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits
+from ._jsonpath import select_jsonpath as _select_jsonpath
 from ._overlays import DELETE as _DELETE
 from ._overlays import ReplaceMarker as _ReplaceMarker
 from ._overlays import SpreadMarker as _SpreadMarker
-from ._overlays import YamlDict, YamlIncludeError, YamlType
+from ._overlays import YamlDict as _YamlDict
+from ._overlays import YamlIncludeError, YamlType
 from ._overlays import assert_no_markers as _assert_no_overlay_markers
 from ._overlays import merge_mappings as _merge_mappings
-from ._search import IncludeSearch, validate_include_search
-from ._streams import read_bounded
+from ._search import DEFAULT_INCLUDE_SEARCH as _DEFAULT_INCLUDE_SEARCH
+from ._search import IncludeSearch
+from ._search import validate_include_search as _validate_include_search
+from ._selectors import select_json_pointer as _select_json_pointer
+from ._streams import read_bounded as _read_bounded
 from ._unset import UNSET, UnsetType
-from ._yaml_loader import configured_include_loader, ordinary_loader, validate_yaml_loader
+from ._yaml_loader import configured_include_loader as _configured_include_loader
+from ._yaml_loader import ordinary_loader as _ordinary_loader
+from ._yaml_loader import validate_yaml_loader as _validate_yaml_loader
 from .formats import (
     FormatAdapter,
     FormatDependencyError,
@@ -59,6 +74,7 @@ from .resolver import (
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
+    DEEP_MERGE_TAG,
     DELETE_TAG,
     INCLUDE_RAW_TAG,
     INCLUDE_TABLE_TAG,
@@ -73,16 +89,21 @@ from .tags import (
 
 __all__ = (
     "DEFAULT_INCLUDE_LIMITS",
+    "DEFAULT_JSONPATH_LIMITS",
     "IncludeLimits",
     "IncludeLoader",
     "IncludeRouteFrame",
+    "JsonPathLimits",
     "YamlConfigLoader",
     "YamlDirective",
     "YamlIncludeError",
     "get_include_route",
+    "get_yaml_directives",
+    "load_yaml_all",
     "load_yaml_compose",
     "load_yaml_dispatch",
     "load_yaml_file",
+    "load_yaml_file_all",
 )
 
 _directive_regex = re.compile(r"^%(?P<directive>[^ \t]+)(?:[ \t]+(?P<value>.*))?$")
@@ -112,115 +133,18 @@ class _StreamIdentity(NamedTuple):
     display_name: str
 
 
-class IncludeRouteFrame(NamedTuple):
-    """One YAML include site on the route to a failed included source.
-
-    Lines and columns are one-based. ``resolved_source`` is ``None`` when
-    resolution failed before a canonical source identity was available.
-    """
-
-    including_source: str
-    line: int
-    column: int
-    tag: str
-    requested_path: str | None
-    resolved_source: str | None
-
-
-def _render_include_route(route: tuple[IncludeRouteFrame, ...]) -> str:
-    """Render a route once, from the root document toward the failure."""
-    lines = ["Include route (outermost first):"]
-    for frame in route:
-        requested = repr(frame.requested_path) if frame.requested_path is not None else "<invalid path>"
-        destination = f" -> {frame.resolved_source}" if frame.resolved_source is not None else ""
-        lines.append(f"  {frame.including_source}:{frame.line}:{frame.column} {frame.tag} {requested}{destination}")
-    return "\n".join(lines)
-
-
-def _is_route_prefix(
-    prefix: tuple[IncludeRouteFrame, ...],
-    route: tuple[IncludeRouteFrame, ...],
-) -> bool:
-    return len(prefix) <= len(route) and route[: len(prefix)] == prefix
-
-
-def get_include_route(error: BaseException) -> tuple[IncludeRouteFrame, ...]:
-    """Return the typed route attached to an include-related YAML error.
-
-    Non-include errors and errors raised by custom YAML exception subclasses
-    that cannot store attributes return an empty tuple; their rendered message
-    still includes the route when available.
-    """
-    route_value: object = getattr(error, "include_route", ())
-    route_candidates = cast(tuple[object, ...], route_value) if isinstance(route_value, tuple) else ()
-    if all(isinstance(frame, IncludeRouteFrame) for frame in route_candidates):
-        return cast(tuple[IncludeRouteFrame, ...], route_candidates)
-    return ()
-
-
-def _attach_include_route(
-    error: yaml.YAMLError,
-    route: tuple[IncludeRouteFrame, ...],
-) -> None:
-    """Attach structured route data without replacing the original YAML error."""
-    if not route:
-        return
-
-    previous = get_include_route(error)
-    if previous:
-        if _is_route_prefix(previous, route):
-            selected = route
-        elif _is_route_prefix(route, previous):
-            selected = previous
-        elif len(previous) == len(route) and all(
-            (old.including_source, old.line, old.column, old.tag, old.requested_path)
-            == (new.including_source, new.line, new.column, new.tag, new.requested_path)
-            for old, new in zip(previous, route, strict=True)
-        ):
-            selected = tuple(
-                old if old.resolved_source is not None else new for old, new in zip(previous, route, strict=True)
-            )
-        else:
-            selected = route
-    else:
-        selected = route
-
-    if selected == previous:
-        return
-
-    error_state_value: object = getattr(error, "__dict__", None)
-    error_state = cast(dict[str, object], error_state_value) if isinstance(error_state_value, dict) else None
-    base_message: object = error_state.get("_yaml_compose_base_message") if error_state is not None else None
-    if not isinstance(base_message, str):
-        if isinstance(error, MarkedYAMLError):
-            base_message = error.problem or error.context or str(error)
-        else:
-            base_message = str(error)
-        if error_state is not None:
-            error_state["_yaml_compose_base_message"] = base_message
-    if error_state is None and "Include route (outermost first):" in base_message:
-        return
-
-    rendered = f"{base_message}\n{_render_include_route(selected)}"
-    if isinstance(error, MarkedYAMLError):
-        # Keep the original PyYAML class and marks so existing exception
-        # handlers and source-location inspection continue to work.
-        error.problem = rendered
-    else:
-        error.args = (rendered,)
-    if error_state is not None:
-        error_state["include_route"] = selected
-
-
 @dataclass(slots=True)
 class _IncludeBudget:
     max_include_depth: int | None
     max_include_files: int | None
     max_file_bytes: int | None
     max_total_include_bytes: int | None
+    max_glob_steps: int | None = 100_000
+    glob_steps: int = 0
     include_files: int = 0
     include_bytes: int = 0
     current_depth: int = 0
+    capture: _BundleTree | None = None
 
 
 class _NamedStringIO(StringIO):
@@ -384,24 +308,6 @@ def _construct_object(loader: SafeLoader, node: Node, *, deep: bool = True) -> o
     return construct(node, deep)
 
 
-def _include_error(
-    node: Node,
-    message: str,
-    cause: Exception | None = None,
-    *,
-    tag: str = INCLUDE_TAG,
-) -> NoReturn:
-    error = ConstructorError(
-        f"while resolving {tag}",
-        None,
-        message,
-        node.start_mark,
-    )
-    if cause is not None:
-        raise error from cause
-    raise error
-
-
 class IncludeLoader(SafeLoader):
     """Construct bounded includes, shallow or deep mapping merges, and list spreads.
 
@@ -426,7 +332,8 @@ class IncludeLoader(SafeLoader):
         source: IncludeSource | None = None,
         yaml_loader: type[object] = SafeLoader,
         format_registry: FormatRegistry | None = None,
-        include_search: IncludeSearch = "local-first",
+        jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+        include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
         allow_absolute_includes: bool = True,
         include_route: tuple[IncludeRouteFrame, ...] = (),
     ) -> None:
@@ -439,17 +346,117 @@ class IncludeLoader(SafeLoader):
         self.load_stack = tuple(load_stack)
         self.budget = budget
         self.yaml_loader = yaml_loader
+        # IncludeLimits is the shared source-read/traversal budget. JSONPath
+        # additionally bounds each query over the completed value and its output.
+        if type(jsonpath_limits) is not JsonPathLimits:
+            raise TypeError("jsonpath_limits must be a JsonPathLimits profile")
+        self.jsonpath_limits = jsonpath_limits
         self.format_registry = (format_registry if format_registry is not None else FormatRegistry()).snapshot()
-        self.include_search: IncludeSearch = validate_include_search(include_search)
+        self.include_search: IncludeSearch = _validate_include_search(include_search)
         self.allow_absolute_includes = bool(allow_absolute_includes)
         self.include_route = include_route
         self._include_routes_by_node: dict[Node, tuple[IncludeRouteFrame, ...]] = {}
         self.include_resolver = include_resolver or FileSystemIncludeResolver()
         self.source = source or (FileSource(current_file) if current_file is not None else None)
 
+    def construct_document(self, node: Node) -> object:
+        """Retain document syntax for a portable copy only when requested."""
+        if self.budget.capture is not None and self.current_file is not None:
+            self.budget.capture.document(self.current_file, node)
+        construct = cast(Callable[[Node], object], super().construct_document)  # pyright: ignore[reportUnknownMemberType]
+        return construct(node)
+
     @staticmethod
     def _construct_include(loader: IncludeLoader, node: Node) -> object:
+        if isinstance(node, MappingNode) and any(
+            isinstance(key, ScalarNode) and key.value == "sources" for key, _ in node.value
+        ):
+            return loader._include_many(node)
         return loader._include(node)
+
+    def _include_many(self, node: MappingNode) -> list[object]:
+        """Return one completed selected value per source in deterministic order."""
+        frame = self._route_frame(node, tag=INCLUDE_TAG)
+        route = (*self.include_route, frame)
+        try:
+            spec = _parse_many_include_spec(node)
+            # Validate all names and resolver capabilities before any source is opened.
+            for source in spec.sources:
+                frame = self._route_frame(source.node, tag=INCLUDE_TAG)
+                route = (*self.include_route, frame)
+                validate_include_name(source.path, allow_absolute=self.allow_absolute_includes)
+                if source.glob and type(self.include_resolver) is not FileSystemIncludeResolver:
+                    raise ValueError("include globs require the standard filesystem resolver; no fallback is performed")
+
+            def step() -> None:
+                self.budget.glob_steps += 1
+                maximum = self.budget.max_glob_steps
+                if maximum is not None and self.budget.glob_steps > maximum:
+                    raise ValueError(
+                        "maximum glob traversal steps exceeded; "
+                        f"max_glob_steps={maximum}, observed={self.budget.glob_steps}, "
+                        "cumulative across all globs in this top-level load; "
+                        "raise include_limits.max_glob_steps for trusted inputs"
+                    )
+
+            results: list[object] = []
+            for source in spec.sources:
+                frame = self._route_frame(source.node, tag=INCLUDE_TAG)
+                route = (*self.include_route, frame)
+                resolved_sources: tuple[ResolvedInclude | None, ...]
+                if source.glob:
+                    remaining = (
+                        None
+                        if self.budget.max_include_files is None
+                        else max(0, self.budget.max_include_files - self.budget.include_files)
+                    )
+                    matches = _expand_include_glob(
+                        IncludeRequest(
+                            name=source.path,
+                            including=self.source,
+                            search_paths=self.search_paths,
+                            allowed_roots=self.allowed_roots,
+                            include_search=self.include_search,
+                        ),
+                        step=step,
+                        max_matches=remaining,
+                    )
+                    files: list[ResolvedInclude] = []
+                    for path in matches:
+                        canonical = path.resolve(strict=True)
+                        files.append(ResolvedInclude(FileSource(canonical), lambda path=canonical: path.open("rb")))
+                    resolved_sources = tuple(files)
+                else:
+                    resolved_sources = (None,)
+                for resolved in resolved_sources:
+                    value = self._include(
+                        source.node,
+                        tag_override=INCLUDE_TAG,
+                        provided_spec=_IncludeSpec(
+                            source.path,
+                            json_pointer=spec.json_pointer,
+                            json_path=spec.json_path,
+                            all_documents=spec.all_documents,
+                        ),
+                        resolved_override=resolved,
+                        collection=node,
+                    )
+                    results.append(value)
+            frame = self._route_frame(node, tag=INCLUDE_TAG)
+            self._include_routes_by_node[node] = (
+                *self.include_route,
+                frame._replace(requested_path="<multiple sources>"),
+            )
+            return results
+        except yaml.YAMLError:
+            # Each individual include already has its exact source route.
+            raise
+        except (OSError, ValueError, RuntimeError) as exc:
+            try:
+                _include_error(node, str(exc), exc, tag=INCLUDE_TAG)
+            except yaml.YAMLError as error:
+                _attach_include_route(error, route)
+                raise
 
     @staticmethod
     def _construct_include_table(loader: IncludeLoader, node: Node) -> object:
@@ -518,7 +525,7 @@ class IncludeLoader(SafeLoader):
                 f"{REPLACE_TAG} source must be a mapping",
                 node.start_mark,
             )
-        mapping_source = cast(YamlDict, source)
+        mapping_source = cast(_YamlDict, source)
         _assert_no_overlay_markers(mapping_source)
         return _ReplaceMarker(mapping_source, node.start_mark)
 
@@ -545,6 +552,11 @@ class IncludeLoader(SafeLoader):
             stream_name = getattr(self, "name", None)
             including_source = stream_name if isinstance(stream_name, str) else "<yaml stream>"
         requested_path = node.value if isinstance(node, ScalarNode) else None
+        if isinstance(node, MappingNode):
+            for key, value in node.value:
+                if isinstance(key, ScalarNode) and key.value == "path" and isinstance(value, ScalarNode):
+                    requested_path = value.value
+                    break
         return IncludeRouteFrame(
             including_source=including_source,
             line=node.start_mark.line + 1,
@@ -559,8 +571,35 @@ class IncludeLoader(SafeLoader):
         node: Node,
         value: object,
         route: tuple[IncludeRouteFrame, ...],
+        *,
+        spec: _IncludeSpec,
     ) -> object:
-        """Keep the originating include route for immediate YAML composition errors."""
+        """Select a value before composition and keep its originating include route."""
+        if spec.json_pointer is not None or spec.json_path is not None:
+            frame = route[-1]
+            selector = spec.json_pointer if spec.json_pointer is not None else spec.json_path
+            try:
+                if spec.json_pointer is not None:
+                    value = _select_json_pointer(value, spec.json_pointer)
+                elif spec.json_path is not None:
+                    value = _select_jsonpath(value, spec.json_path, self.jsonpath_limits)
+            except (ValueError, TypeError, RuntimeError) as exc:
+                detail = str(exc)
+                if (
+                    spec.json_path is not None
+                    and isinstance(exc, ValueError)
+                    and detail.startswith("JSONPath maximum ")
+                ):
+                    detail += (
+                        "; for larger trusted inputs configure jsonpath_limits=JsonPathLimits.generous(); "
+                        "see docs/jsonpath.md"
+                    )
+                _include_error(
+                    node,
+                    f"cannot select {selector!r} from include {frame.requested_path!r}: {detail}",
+                    exc,
+                    tag=frame.tag,
+                )
         self._include_routes_by_node[node] = route
         return value
 
@@ -597,24 +636,31 @@ class IncludeLoader(SafeLoader):
         node: Node,
         *,
         tag: str,
-    ) -> tuple[ResolvedInclude, IncludeSource, str, IncludeRouteFrame]:
+        provided_spec: _IncludeSpec | None = None,
+        resolved_override: ResolvedInclude | None = None,
+    ) -> tuple[ResolvedInclude, IncludeSource, str, IncludeRouteFrame, _IncludeSpec]:
         """Resolve and validate one include source under the current loader context."""
         frame = self._route_frame(node, tag=tag)
         route = (*self.include_route, frame)
         try:
-            if not isinstance(node, ScalarNode):
-                _include_error(node, f"{tag} expects a scalar path", tag=tag)
-            name = self.construct_scalar(node)
-            if not name:
-                _include_error(node, f"{tag} expects a non-empty path", tag=tag)
             try:
+                if provided_spec is not None:
+                    spec = provided_spec
+                elif isinstance(node, ScalarNode):
+                    name = self.construct_scalar(node)
+                    if not name:
+                        raise ValueError(f"{tag} expects a non-empty path")
+                    spec = _IncludeSpec(name)
+                else:
+                    spec = _parse_include_spec(node, tag=tag)
+                name = spec.path
                 validate_include_name(name, allow_absolute=self.allow_absolute_includes)
             except ValueError as exc:
                 _include_error(node, str(exc), exc, tag=tag)
             if not self.allowed_roots:
                 _include_error(node, f"{tag} requires at least one allowed root", tag=tag)
             try:
-                resolved = self.include_resolver.resolve(
+                resolved = resolved_override or self.include_resolver.resolve(
                     IncludeRequest(
                         name=name,
                         including=self.source,
@@ -656,7 +702,7 @@ class IncludeLoader(SafeLoader):
                     tag=tag,
                 )
 
-            return resolved, include_source, source_label, frame
+            return resolved, include_source, source_label, frame, spec
         except yaml.YAMLError as exc:
             _attach_include_route(exc, route)
             raise
@@ -671,7 +717,15 @@ class IncludeLoader(SafeLoader):
                 tag=tag,
             )
 
-    def _read_include_source(self, node: Node, resolved: ResolvedInclude, source_label: str, *, tag: str) -> bytes:
+    def _read_include_source(
+        self,
+        node: Node,
+        resolved: ResolvedInclude,
+        source_label: str,
+        *,
+        tag: str,
+        collection: MappingNode | None = None,
+    ) -> bytes:
         """Read and charge one source against the shared byte/file budgets."""
         remaining_bytes = (
             None
@@ -690,7 +744,7 @@ class IncludeLoader(SafeLoader):
         read_limit = min(active_byte_limits) if active_byte_limits else None
         try:
             with resolved.open_binary() as stream:
-                content = read_bounded(stream, None if read_limit is None else read_limit + 1)
+                content = _read_bounded(stream, None if read_limit is None else read_limit + 1)
             if self.budget.max_file_bytes is not None and len(content) > self.budget.max_file_bytes:
                 _include_error(
                     node,
@@ -706,6 +760,12 @@ class IncludeLoader(SafeLoader):
                 )
             self.budget.include_files += 1
             self.budget.include_bytes += len(content)
+            if (
+                self.budget.capture is not None
+                and self.current_file is not None
+                and isinstance(resolved.source, FileSource)
+            ):
+                self.budget.capture.read(self.current_file, collection or node, resolved.source.path, tag, content)
             return content
         except yaml.YAMLError:
             raise
@@ -713,22 +773,29 @@ class IncludeLoader(SafeLoader):
             _include_error(node, f"cannot read include source {source_label}: {exc}", exc, tag=tag)
 
     def _include_text(self, node: Node) -> str:
-        """Include a bounded source as exact, strictly decoded UTF-8 text."""
+        """Include bounded, strictly decoded text with an optional physical line range."""
+        encoding = "utf-8"
         frame = self._route_frame(node, tag=INCLUDE_TEXT_TAG)
         route = (*self.include_route, frame)
         try:
-            resolved, _include_source, source_label, frame = self._resolve_include_source(
+            resolved, _include_source, source_label, frame, spec = self._resolve_include_source(
                 node,
                 tag=INCLUDE_TEXT_TAG,
             )
             route = (*self.include_route, frame)
             content = self._read_include_source(node, resolved, source_label, tag=INCLUDE_TEXT_TAG)
-            return cast(str, self._remember_include_result(node, content.decode("utf-8"), route))
-        except UnicodeDecodeError as exc:
+            encoding = spec.encoding
+            text = content.decode(encoding)
+            if spec.select_lines:
+                with StringIO(text, newline="") as stream:
+                    text = "".join(stream.readlines()[spec.line_start - 1 : spec.line_end])
+            return cast(str, self._remember_include_result(node, text, route, spec=spec))
+        except (UnicodeError, LookupError, TypeError) as exc:
             try:
                 _include_error(
                     node,
-                    f"include source {frame.resolved_source or frame.requested_path or '<unknown>'} is not UTF-8 text",
+                    f"include source {frame.resolved_source or frame.requested_path or '<unknown>'} is not "
+                    f"{('UTF-8' if encoding == 'utf-8' else encoding)} text",
                     exc,
                     tag=INCLUDE_TEXT_TAG,
                 )
@@ -744,28 +811,53 @@ class IncludeLoader(SafeLoader):
         frame = self._route_frame(node, tag=INCLUDE_RAW_TAG)
         route = (*self.include_route, frame)
         try:
-            resolved, _include_source, source_label, frame = self._resolve_include_source(node, tag=INCLUDE_RAW_TAG)
+            resolved, _include_source, source_label, frame, spec = self._resolve_include_source(
+                node, tag=INCLUDE_RAW_TAG
+            )
             route = (*self.include_route, frame)
             content = self._read_include_source(node, resolved, source_label, tag=INCLUDE_RAW_TAG)
-            return cast(bytes, self._remember_include_result(node, content, route))
+            end = None if spec.length is None else spec.offset + spec.length
+            content = content[spec.offset : end]
+            return cast(bytes, self._remember_include_result(node, content, route, spec=spec))
         except yaml.YAMLError as exc:
             _attach_include_route(exc, route)
             raise
 
-    def _include(self, node: Node, *, table: bool = False) -> object:
-        """Load a structured include, or an explicitly marked CSV table."""
-        tag = INCLUDE_TABLE_TAG if table else INCLUDE_TAG
+    def _include(
+        self,
+        node: Node,
+        *,
+        table: bool = False,
+        tag_override: str | None = None,
+        provided_spec: _IncludeSpec | None = None,
+        resolved_override: ResolvedInclude | None = None,
+        collection: MappingNode | None = None,
+    ) -> object:
+        """Load a structured value, all YAML documents, or an explicit table."""
+        tag = tag_override or (INCLUDE_TABLE_TAG if table else INCLUDE_TAG)
         frame = self._route_frame(node, tag=tag)
         route = (*self.include_route, frame)
         try:
-            resolved, include_source, source_label, frame = self._resolve_include_source(node, tag=tag)
+            resolved, include_source, source_label, frame, spec = self._resolve_include_source(
+                node,
+                tag=tag,
+                provided_spec=provided_spec,
+                resolved_override=resolved_override,
+            )
             route = (*self.include_route, frame)
+            all_documents = spec.all_documents
             try:
                 selection = self.format_registry.select_format(include_source, format_id=resolved.format_id)
             except UnknownFormatError as exc:
                 _include_error(node, str(exc), exc, tag=tag)
             descriptor = selection.descriptor
             adapter = selection.adapter
+            if all_documents and adapter is not None:
+                _include_error(
+                    node,
+                    f"documents: all requires a YAML source; resolved as {descriptor.format_id!r}",
+                    tag=tag,
+                )
             if table:
                 if descriptor.capability != "table" or adapter is None:
                     _include_error(
@@ -781,7 +873,7 @@ class IncludeLoader(SafeLoader):
                 )
             if adapter is None and self.recursive_dispatch:
                 self._check_recursive_yaml_cycle(node, include_source, tag=tag)
-            content = self._read_include_source(node, resolved, source_label, tag=tag)
+            content = self._read_include_source(node, resolved, source_label, tag=tag, collection=collection)
             if adapter is not None:
                 format_input = FormatInput(include_source, source_label, content)
                 if descriptor.capability in ("records", "table"):
@@ -796,12 +888,14 @@ class IncludeLoader(SafeLoader):
                             tag=tag,
                         ),
                         route,
+                        spec=spec,
                     )
                 try:
                     return self._remember_include_result(
                         node,
                         cast(FormatAdapter, adapter).parse(format_input),
                         route,
+                        spec=spec,
                     )
                 except FormatDependencyError as exc:
                     _include_error(
@@ -844,22 +938,38 @@ class IncludeLoader(SafeLoader):
                             include_resolver=self.include_resolver,
                             yaml_loader=self.yaml_loader,
                             format_registry=self.format_registry,
+                            jsonpath_limits=self.jsonpath_limits,
                             include_search=self.include_search,
                             allow_absolute_includes=self.allow_absolute_includes,
                             include_route=route,
+                            all_documents=all_documents,
                         ),
                         route,
+                        spec=spec,
                     )
                 finally:
                     self.budget.current_depth -= 1
             ordinary_text, _ = _strip_loader_directive(text)
+            if all_documents:
+                return self._remember_include_result(
+                    node,
+                    list(
+                        yaml.load_all(
+                            _NamedStringIO(ordinary_text, source_label),
+                            Loader=cast(type[SafeLoader], _ordinary_loader(self.yaml_loader)),
+                        )
+                    ),
+                    route,
+                    spec=spec,
+                )
             return self._remember_include_result(
                 node,
                 yaml.load(
                     _NamedStringIO(ordinary_text, source_label),
-                    Loader=cast(type[SafeLoader], ordinary_loader(self.yaml_loader)),
+                    Loader=cast(type[SafeLoader], _ordinary_loader(self.yaml_loader)),
                 ),
                 route,
+                spec=spec,
             )
         except yaml.YAMLError as exc:
             _attach_include_route(exc, route)
@@ -927,7 +1037,7 @@ class IncludeLoader(SafeLoader):
             _include_error(node, message, failure, tag=tag)
         return records
 
-    def construct_mapping(self, node: MappingNode, deep: bool = False) -> YamlDict:
+    def construct_mapping(self, node: MappingNode, deep: bool = False) -> _YamlDict:
         """Apply one shallow ``<<`` or deep ``<<<`` mapping underlay.
 
         Explicit values override the underlay. Under ``<<<``, two mapping values
@@ -936,10 +1046,10 @@ class IncludeLoader(SafeLoader):
         sources in a sequence have higher priority, and explicit local keys win
         regardless of where the merge key appears in the mapping.
         """
-        explicit: YamlDict = {}
+        explicit: _YamlDict = {}
         seen: set[Hashable] = set()
         # opaque-boundary: Included mappings originate from PyYAML constructors.
-        merge_sources: list[YamlDict] | None = None
+        merge_sources: list[_YamlDict] | None = None
         merge_source_nodes: list[Node] = []
         merge_deep = False
 
@@ -955,7 +1065,15 @@ class IncludeLoader(SafeLoader):
                         key_node.start_mark,
                     )
                 merge_deep = is_deep
-                source_mappings: list[YamlDict] = []
+                source_mappings: list[_YamlDict] = []
+                # A source list is unpacked structurally, bypassing normal tag construction.
+                if isinstance(value_node, SequenceNode) and value_node.tag != BaseResolver.DEFAULT_SEQUENCE_TAG:
+                    raise ConstructorError(
+                        "while constructing a mapping overlay",
+                        node.start_mark,
+                        f"unexpected tag {value_node.tag!r} on a merge source list",
+                        value_node.start_mark,
+                    )
                 source_nodes = value_node.value if isinstance(value_node, SequenceNode) else [value_node]
                 merge_source_nodes = list(source_nodes)
                 for source_node in source_nodes:
@@ -969,7 +1087,7 @@ class IncludeLoader(SafeLoader):
                         )
                         self._attach_node_include_route(error, source_node)
                         raise error
-                    source_mappings.append(cast(YamlDict, value))
+                    source_mappings.append(cast(_YamlDict, value))
                 merge_sources = source_mappings
                 continue
 
@@ -1013,7 +1131,7 @@ class IncludeLoader(SafeLoader):
 
         if merge_sources is None:
             return explicit
-        base: YamlDict = {}
+        base: _YamlDict = {}
         # YAML merge sources are a priority list: earlier sources win.
         for source_node, source in reversed(tuple(zip(merge_source_nodes, merge_sources, strict=True))):
             try:
@@ -1036,43 +1154,30 @@ class IncludeLoader(SafeLoader):
 
     @staticmethod
     def is_deep_merge_node(node: Node) -> bool:
-        """Recognize the package's plain ``<<<`` key, leaving quoted keys literal."""
-        return (
-            isinstance(node, ScalarNode)
-            and node.tag == BaseResolver.DEFAULT_SCALAR_TAG
-            and node.value == DEEP_MERGE_KEY
-            and node.style is None
+        """Recognize plain <<< or the explicitly tagged scalar, including quoted text."""
+        if not isinstance(node, ScalarNode) or node.value != DEEP_MERGE_KEY:
+            return False
+        return node.tag == DEEP_MERGE_TAG or (node.tag == BaseResolver.DEFAULT_SCALAR_TAG and node.style is None)
+
+    @staticmethod
+    def _reject_deep_merge(_loader: IncludeLoader, node: Node) -> None:
+        # Valid keys are consumed by construct_mapping before constructor dispatch.
+        raise ConstructorError(
+            None, None, f"{DEEP_MERGE_TAG} requires the mapping key {DEEP_MERGE_KEY!r}", node.start_mark
         )
 
 
-IncludeLoader.add_constructor(
-    INCLUDE_TAG,
-    IncludeLoader._construct_include,  # pyright: ignore[reportPrivateUsage]
-)
-IncludeLoader.add_constructor(
-    INCLUDE_TABLE_TAG,
-    IncludeLoader._construct_include_table,  # pyright: ignore[reportPrivateUsage]
-)
-IncludeLoader.add_constructor(
-    INCLUDE_RAW_TAG,
-    IncludeLoader._construct_include_raw,  # pyright: ignore[reportPrivateUsage]
-)
-IncludeLoader.add_constructor(
-    INCLUDE_TEXT_TAG,
-    IncludeLoader._construct_include_text,  # pyright: ignore[reportPrivateUsage]
-)
-IncludeLoader.add_constructor(
-    DELETE_TAG,
-    IncludeLoader._construct_delete,  # pyright: ignore[reportPrivateUsage]
-)
-IncludeLoader.add_constructor(
-    SPREAD_TAG,
-    IncludeLoader._construct_spread,  # pyright: ignore[reportPrivateUsage]
-)
-IncludeLoader.add_constructor(
-    REPLACE_TAG,
-    IncludeLoader._construct_replace,  # pyright: ignore[reportPrivateUsage]
-)
+for _tag, _constructor in (
+    (DEEP_MERGE_TAG, IncludeLoader._reject_deep_merge),  # pyright: ignore[reportPrivateUsage]
+    (INCLUDE_TAG, IncludeLoader._construct_include),  # pyright: ignore[reportPrivateUsage]
+    (INCLUDE_TABLE_TAG, IncludeLoader._construct_include_table),  # pyright: ignore[reportPrivateUsage]
+    (INCLUDE_RAW_TAG, IncludeLoader._construct_include_raw),  # pyright: ignore[reportPrivateUsage]
+    (INCLUDE_TEXT_TAG, IncludeLoader._construct_include_text),  # pyright: ignore[reportPrivateUsage]
+    (DELETE_TAG, IncludeLoader._construct_delete),  # pyright: ignore[reportPrivateUsage]
+    (SPREAD_TAG, IncludeLoader._construct_spread),  # pyright: ignore[reportPrivateUsage]
+    (REPLACE_TAG, IncludeLoader._construct_replace),  # pyright: ignore[reportPrivateUsage]
+):
+    IncludeLoader.add_constructor(_tag, _constructor)
 
 
 def _canonical_source(source: IncludeSource) -> IncludeSource:
@@ -1097,12 +1202,14 @@ def _load_composed_text(
     include_resolver: IncludeResolver,
     yaml_loader: type[object],
     format_registry: FormatRegistry,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
     include_search: IncludeSearch,
     allow_absolute_includes: bool,
     include_route: tuple[IncludeRouteFrame, ...] = (),
+    all_documents: bool = False,
 ) -> object:
     """Parse text with include behavior using already normalized filesystem state."""
-    loader = configured_include_loader(yaml_loader, IncludeLoader)(
+    loader = _configured_include_loader(yaml_loader, IncludeLoader)(
         _NamedStringIO(text, source_name),
         current_file=source.path if isinstance(source, FileSource) else None,
         source=source,
@@ -1114,12 +1221,20 @@ def _load_composed_text(
         include_resolver=include_resolver,
         yaml_loader=yaml_loader,
         format_registry=format_registry,
+        jsonpath_limits=jsonpath_limits,
         include_search=include_search,
         allow_absolute_includes=allow_absolute_includes,
         include_route=include_route,
     )
     try:
-        result = loader.get_single_data()
+        if all_documents:
+            documents: list[object] = []
+            get_data = cast(Callable[[], object], loader.get_data)  # pyright: ignore[reportUnknownMemberType]
+            while loader.check_data():  # pyright: ignore[reportUnknownMemberType]
+                documents.append(get_data())
+            result = documents
+        else:
+            result = loader.get_single_data()
     except yaml.YAMLError as exc:
         _attach_include_route(exc, include_route)
         raise
@@ -1142,7 +1257,8 @@ def load_yaml_dispatch(
     allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
     include_resolver: IncludeResolver | None = None,
     format_registry: None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     max_include_depth: int | UnsetType | None = UNSET,
@@ -1167,7 +1283,8 @@ def load_yaml_dispatch(
     include_resolver: IncludeResolver | None = None,
     yaml_loader: type[object] = SafeLoader,
     format_registry: FormatRegistry | None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     max_include_depth: int | UnsetType | None = UNSET,
@@ -1191,7 +1308,8 @@ def load_yaml_dispatch(
     include_resolver: IncludeResolver | None = None,
     yaml_loader: type[object] = SafeLoader,
     format_registry: FormatRegistry | None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     max_include_depth: int | UnsetType | None = UNSET,
@@ -1245,10 +1363,113 @@ def load_yaml_dispatch(
     active process-wide defaults. Explicit ``max_*`` values override
     only their matching profile fields, and ``None`` disables that bound. Each
     top-level call gets a fresh byte/count budget. Included YAML errors retain
-    source marks.
+    source marks. ``jsonpath_limits`` bounds each explicit ``json_path`` selection
+    separately and is inherited by nested includes.
     """
-    validate_yaml_loader(yaml_loader)
-    validate_include_search(include_search)
+    return _dispatch_stream(
+        stream,
+        all_documents=False,
+        search_paths=search_paths,
+        loader_tag=loader_tag,
+        recursive_dispatch=recursive_dispatch,
+        load_stack=load_stack,
+        source_path=source_path,
+        source=source,
+        allowed_roots=allowed_roots,
+        include_resolver=include_resolver,
+        yaml_loader=yaml_loader,
+        format_registry=format_registry,
+        jsonpath_limits=jsonpath_limits,
+        include_search=include_search,
+        allow_absolute_includes=allow_absolute_includes,
+        include_limits=include_limits,
+        max_include_depth=max_include_depth,
+        max_include_files=max_include_files,
+        max_file_bytes=max_file_bytes,
+        max_total_include_bytes=max_total_include_bytes,
+        _budget=_budget,
+    )
+
+
+def load_yaml_all(
+    stream: TextIO,
+    search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    loader_tag: str | UnsetType | None = UNSET,
+    recursive_dispatch: bool = True,
+    load_stack: Iterable[str | os.PathLike[str] | IncludeSource] | None = None,
+    *,
+    source_path: str | os.PathLike[str] | None = None,
+    source: IncludeSource | None = None,
+    allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    include_resolver: IncludeResolver | None = None,
+    yaml_loader: type[object] = SafeLoader,
+    format_registry: FormatRegistry | None = None,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
+    allow_absolute_includes: bool = True,
+    include_limits: IncludeLimits | UnsetType = UNSET,
+    max_include_depth: int | UnsetType | None = UNSET,
+    max_include_files: int | UnsetType | None = UNSET,
+    max_file_bytes: int | UnsetType | None = UNSET,
+    max_total_include_bytes: int | UnsetType | None = UNSET,
+) -> list[object]:
+    """Read every document eagerly, sharing one header and include budget across the stream."""
+    return cast(
+        list[object],
+        _dispatch_stream(
+            stream,
+            all_documents=True,
+            search_paths=search_paths,
+            loader_tag=loader_tag,
+            recursive_dispatch=recursive_dispatch,
+            load_stack=load_stack,
+            source_path=source_path,
+            source=source,
+            allowed_roots=allowed_roots,
+            include_resolver=include_resolver,
+            yaml_loader=yaml_loader,
+            format_registry=format_registry,
+            jsonpath_limits=jsonpath_limits,
+            include_search=include_search,
+            allow_absolute_includes=allow_absolute_includes,
+            include_limits=include_limits,
+            max_include_depth=max_include_depth,
+            max_include_files=max_include_files,
+            max_file_bytes=max_file_bytes,
+            max_total_include_bytes=max_total_include_bytes,
+        ),
+    )
+
+
+def _dispatch_stream(
+    stream: TextIO,
+    search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    loader_tag: str | UnsetType | None = UNSET,
+    recursive_dispatch: bool = True,
+    load_stack: Iterable[str | os.PathLike[str] | IncludeSource] | None = None,
+    *,
+    all_documents: bool,
+    capture: _BundleTree | None = None,
+    source_path: str | os.PathLike[str] | None = None,
+    source: IncludeSource | None = None,
+    allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    include_resolver: IncludeResolver | None = None,
+    yaml_loader: type[object] = SafeLoader,
+    format_registry: FormatRegistry | None = None,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
+    allow_absolute_includes: bool = True,
+    include_limits: IncludeLimits | UnsetType = UNSET,
+    max_include_depth: int | UnsetType | None = UNSET,
+    max_include_files: int | UnsetType | None = UNSET,
+    max_file_bytes: int | UnsetType | None = UNSET,
+    max_total_include_bytes: int | UnsetType | None = UNSET,
+    _budget: _IncludeBudget | None = None,
+) -> object:
+    _validate_yaml_loader(yaml_loader)
+    _validate_include_search(include_search)
+    if type(jsonpath_limits) is not JsonPathLimits:
+        raise TypeError("jsonpath_limits must be a JsonPathLimits profile")
     limits = resolve_include_limits(
         max_include_depth,
         max_include_files,
@@ -1283,10 +1504,11 @@ def load_yaml_dispatch(
     if effective_tag != COMPOSE_LOADER_TAG:
         if effective_tag is not None:
             raise YamlIncludeError(f"unsupported loader_tag {effective_tag!r}; expected {COMPOSE_LOADER_TAG!r} or None")
-        return yaml.load(
-            _NamedStringIO(cleaned, source_name),
-            Loader=cast(type[SafeLoader], ordinary_loader(yaml_loader)),
-        )
+        ordinary_stream = _NamedStringIO(cleaned, source_name)
+        loader = cast(type[SafeLoader], _ordinary_loader(yaml_loader))
+        if all_documents:
+            return list(yaml.load_all(ordinary_stream, Loader=loader))
+        return yaml.load(ordinary_stream, Loader=loader)
 
     search_path_inputs: tuple[Path | IncludeRoot, ...] = tuple(
         item if isinstance(item, (FileRoot, MemoryRoot)) else Path(item) for item in (search_paths or ())
@@ -1322,7 +1544,9 @@ def load_yaml_dispatch(
             max_include_files=limits.max_include_files,
             max_file_bytes=limits.max_file_bytes,
             max_total_include_bytes=limits.max_total_include_bytes,
+            max_glob_steps=limits.max_glob_steps,
             current_depth=max(0, seeded_depth),
+            capture=capture,
         )
     else:
         budget = _budget
@@ -1340,8 +1564,10 @@ def load_yaml_dispatch(
         include_resolver=resolver,
         yaml_loader=yaml_loader,
         format_registry=formats,
+        jsonpath_limits=jsonpath_limits,
         include_search=include_search,
         allow_absolute_includes=allow_absolute_includes,
+        all_documents=all_documents,
     )
     return result
 
@@ -1358,7 +1584,8 @@ def load_yaml_compose(
     allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
     include_resolver: IncludeResolver | None = None,
     format_registry: None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     max_include_depth: int | UnsetType | None = UNSET,
@@ -1381,7 +1608,8 @@ def load_yaml_compose(
     include_resolver: IncludeResolver | None = None,
     yaml_loader: type[object] = SafeLoader,
     format_registry: FormatRegistry | None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     max_include_depth: int | UnsetType | None = UNSET,
@@ -1403,7 +1631,8 @@ def load_yaml_compose(
     include_resolver: IncludeResolver | None = None,
     yaml_loader: type[object] = SafeLoader,
     format_registry: FormatRegistry | None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     max_include_depth: int | UnsetType | None = UNSET,
@@ -1430,6 +1659,7 @@ def load_yaml_compose(
         include_resolver=include_resolver,
         yaml_loader=yaml_loader,
         format_registry=format_registry,
+        jsonpath_limits=jsonpath_limits,
         include_search=include_search,
         allow_absolute_includes=allow_absolute_includes,
         include_limits=include_limits,
@@ -1449,7 +1679,8 @@ def load_yaml_file(
     allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
     include_resolver: IncludeResolver | None = None,
     format_registry: None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     recursive_dispatch: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
@@ -1470,7 +1701,8 @@ def load_yaml_file(
     include_resolver: IncludeResolver | None = None,
     yaml_loader: type[object] = SafeLoader,
     format_registry: FormatRegistry | None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     recursive_dispatch: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
@@ -1490,7 +1722,8 @@ def load_yaml_file(
     include_resolver: IncludeResolver | None = None,
     yaml_loader: type[object] = SafeLoader,
     format_registry: FormatRegistry | None = None,
-    include_search: IncludeSearch = "local-first",
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     recursive_dispatch: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
@@ -1529,6 +1762,48 @@ def load_yaml_file(
             include_resolver=include_resolver,
             yaml_loader=yaml_loader,
             format_registry=format_registry,
+            jsonpath_limits=jsonpath_limits,
+            include_search=include_search,
+            allow_absolute_includes=allow_absolute_includes,
+            include_limits=include_limits,
+            max_include_depth=max_include_depth,
+            max_include_files=max_include_files,
+            max_file_bytes=max_file_bytes,
+            max_total_include_bytes=max_total_include_bytes,
+        )
+
+
+def load_yaml_file_all(
+    path: str | os.PathLike[str],
+    search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    *,
+    loader_tag: str | UnsetType | None = UNSET,
+    allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
+    include_resolver: IncludeResolver | None = None,
+    yaml_loader: type[object] = SafeLoader,
+    format_registry: FormatRegistry | None = None,
+    jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
+    allow_absolute_includes: bool = True,
+    recursive_dispatch: bool = True,
+    include_limits: IncludeLimits | UnsetType = UNSET,
+    max_include_depth: int | UnsetType | None = UNSET,
+    max_include_files: int | UnsetType | None = UNSET,
+    max_file_bytes: int | UnsetType | None = UNSET,
+    max_total_include_bytes: int | UnsetType | None = UNSET,
+) -> list[object]:
+    """Read all documents from one UTF-8 file using the same policy as load_yaml_all."""
+    with open(path, encoding="utf-8") as stream:
+        return load_yaml_all(
+            stream,
+            search_paths=search_paths,
+            loader_tag=loader_tag,
+            recursive_dispatch=recursive_dispatch,
+            allowed_roots=allowed_roots,
+            include_resolver=include_resolver,
+            yaml_loader=yaml_loader,
+            format_registry=format_registry,
+            jsonpath_limits=jsonpath_limits,
             include_search=include_search,
             allow_absolute_includes=allow_absolute_includes,
             include_limits=include_limits,
@@ -1554,7 +1829,8 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         *,
         include_resolver: IncludeResolver | None = None,
         format_registry: None = None,
-        include_search: IncludeSearch = "local-first",
+        jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+        include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
         allow_absolute_includes: bool = True,
         search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
         allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
@@ -1573,7 +1849,8 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         include_resolver: IncludeResolver | None = None,
         yaml_loader: type[object],
         format_registry: FormatRegistry | None = None,
-        include_search: IncludeSearch = "local-first",
+        jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+        include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
         allow_absolute_includes: bool = True,
         search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
         allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
@@ -1592,7 +1869,8 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         include_resolver: IncludeResolver | None = None,
         yaml_loader: type[object] = SafeLoader,
         format_registry: FormatRegistry,
-        include_search: IncludeSearch = "local-first",
+        jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+        include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
         allow_absolute_includes: bool = True,
         search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
         allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
@@ -1610,7 +1888,8 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         include_resolver: IncludeResolver | None = None,
         yaml_loader: type[object] = SafeLoader,
         format_registry: FormatRegistry | None = None,
-        include_search: IncludeSearch = "local-first",
+        jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+        include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
         allow_absolute_includes: bool = True,
         search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
         allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
@@ -1630,7 +1909,8 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         include_resolver: IncludeResolver | None = None,
         yaml_loader: type[object] = SafeLoader,
         format_registry: FormatRegistry | None = None,
-        include_search: IncludeSearch = "local-first",
+        jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
+        include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
         allow_absolute_includes: bool = True,
         search_paths: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
         allowed_roots: Iterable[str | os.PathLike[str] | IncludeRoot] | None = None,
@@ -1664,13 +1944,17 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         calls. The default registry contains YAML, JSON-family, TOML, CSV, INI,
         and dotenv adapters. CSV is selected with ``!include-table``. The
         ``!include-text`` and ``!include-raw`` tags use the same resolver and
-        budgets without parsing the selected source format.
+        budgets without parsing the selected source format. ``jsonpath_limits`` supplies
+        an immutable per-selection policy for ``!include`` JSONPath selection.
         """
-        validate_yaml_loader(yaml_loader)
+        _validate_yaml_loader(yaml_loader)
         self.include_resolver = include_resolver
         self.yaml_loader = yaml_loader
+        if type(jsonpath_limits) is not JsonPathLimits:
+            raise TypeError("jsonpath_limits must be a JsonPathLimits profile")
+        self.jsonpath_limits = jsonpath_limits
         self.format_registry = (format_registry if format_registry is not None else FormatRegistry()).snapshot()
-        self.include_search: IncludeSearch = validate_include_search(include_search)
+        self.include_search: IncludeSearch = _validate_include_search(include_search)
         self.allow_absolute_includes = bool(allow_absolute_includes)
         self.search_paths = tuple(search_paths or ())
         self.allowed_roots = tuple(allowed_roots) if allowed_roots is not None else None
@@ -1734,9 +2018,43 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
             include_resolver=self.include_resolver,
             yaml_loader=self.yaml_loader,
             format_registry=self.format_registry,
+            jsonpath_limits=self.jsonpath_limits,
             include_search=self.include_search,
             allow_absolute_includes=self.allow_absolute_includes,
             recursive_dispatch=self.recursive_dispatch,
+            include_limits=self.include_limits,
+        )
+
+    def load_file_all(
+        self, path: str | os.PathLike[str], *, loader_tag: str | UnsetType | None = UNSET
+    ) -> list[object]:
+        """Read all documents using this instance's policy."""
+        with open(path, encoding="utf-8") as stream:
+            return self.load_stream_all(stream, loader_tag=loader_tag)
+
+    def load_stream_all(
+        self,
+        stream: TextIO,
+        *,
+        source_path: str | os.PathLike[str] | None = None,
+        source: IncludeSource | None = None,
+        loader_tag: str | UnsetType | None = UNSET,
+    ) -> list[object]:
+        """Read all documents with one shared include budget."""
+        return load_yaml_all(
+            stream,
+            search_paths=self.search_paths,
+            loader_tag=loader_tag,
+            recursive_dispatch=self.recursive_dispatch,
+            source_path=source_path,
+            source=source,
+            allowed_roots=self.allowed_roots,
+            include_resolver=self.include_resolver,
+            yaml_loader=self.yaml_loader,
+            format_registry=self.format_registry,
+            jsonpath_limits=self.jsonpath_limits,
+            include_search=self.include_search,
+            allow_absolute_includes=self.allow_absolute_includes,
             include_limits=self.include_limits,
         )
 
@@ -1784,6 +2102,7 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
             include_resolver=self.include_resolver,
             yaml_loader=self.yaml_loader,
             format_registry=self.format_registry,
+            jsonpath_limits=self.jsonpath_limits,
             include_search=self.include_search,
             allow_absolute_includes=self.allow_absolute_includes,
             include_limits=self.include_limits,
@@ -1828,6 +2147,7 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
             include_resolver=self.include_resolver,
             yaml_loader=self.yaml_loader,
             format_registry=self.format_registry,
+            jsonpath_limits=self.jsonpath_limits,
             include_search=self.include_search,
             allow_absolute_includes=self.allow_absolute_includes,
             include_limits=self.include_limits,

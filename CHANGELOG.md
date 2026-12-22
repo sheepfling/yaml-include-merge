@@ -1,6 +1,46 @@
 # Changelog
 
-## 0.1.1
+## 0.1.2 (unreleased)
+
+This release adds selection within included files, multi-document YAML, manifest writing
+and portable bundles.
+
+### Composition and selection
+
+- Use `!include` with a literal `path` or ordered `sources`, including explicit filesystem
+  globs. Each file contributes one result. Duplicates are retained and unmatched globs fail.
+  The shared `max_glob_steps` budget limits traversal.
+- Select one value with `json_pointer` or a list of matches with `json_path`. Both apply
+  after validating each complete source. Scalar paths keep literal `#` and `%` characters.
+- Use `documents: all` for a YAML document list, including empty and single-document
+  streams. A selector addresses the whole list. Single-document defaults are unchanged.
+- Select inclusive text lines and encoding with `!include-text`, or byte offset and length
+  with `!include-raw`. File budgets still cover the whole source.
+- Use `!deep-merge '<<<'` as the explicit spelling of `<<<`. Quoted string keys remain literal.
+
+### Reading, writing and distribution
+
+- Read whole streams with `load_yaml_all`, `load_yaml_file_all` or the matching
+  `YamlConfigLoader` methods. Documents share one include budget and keep separate anchors.
+- Write manifests with `dump` and `dump_all` using `Include`, `IncludeText`, `IncludeRaw`,
+  `IncludeTable` and `DeepMerge()`. Preserve paths or convert them to relative or absolute
+  paths with `path_mode` and `source_root`.
+- Copy a configuration and its filesystem dependencies with `bundle()`.
+  The folder or ZIP reloads from `main.yaml`. Bundles include complete source data, even
+  when selectors expose only a subset.
+- Add a [language specification draft](docs/sdc/README.md) and
+  [language-neutral conformance cases](docs/sdc/conformance.md).
+
+### Compatibility
+
+- The default installation now requires `python-jsonpath[strict]`. JSONPath runs in-process
+  with input and result limits. Use trusted queries because there is no query timeout.
+- Unexpected tags on merge source lists now raise an error. Use a standard YAML sequence.
+
+## 0.1.1 (2026-10-28)
+
+Published the [wheel and source distribution on PyPI](https://pypi.org/project/yaml-compose/0.1.1/#files)
+from the [v0.1.1 release line](https://github.com/sheepfling/yaml-include-merge/tree/v0.1.1).
 
 - Extend includes with strict JSON, JSONC, optional JSON5, JSONL/NDJSON, TOML, INI,
   dotenv, and CSV table inputs. The per-loader format registry also supports custom

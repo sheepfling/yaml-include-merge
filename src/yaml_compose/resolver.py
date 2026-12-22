@@ -16,8 +16,27 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Protocol
 from urllib.parse import urlsplit
 
-from ._paths import resolve_include_file
-from ._search import IncludeSearch, is_explicit_relative, search_locations, validate_include_search
+from ._paths import resolve_include_file as _resolve_include_file
+from ._search import DEFAULT_INCLUDE_SEARCH as _DEFAULT_INCLUDE_SEARCH
+from ._search import IncludeSearch
+from ._search import is_explicit_relative as _is_explicit_relative
+from ._search import search_locations as _search_locations
+from ._search import validate_include_search as _validate_include_search
+
+__all__ = (
+    "FileRoot",
+    "FileSource",
+    "FileSystemIncludeResolver",
+    "IncludeRequest",
+    "IncludeResolver",
+    "IncludeRoot",
+    "IncludeSource",
+    "MemoryIncludeResolver",
+    "MemoryRoot",
+    "MemorySource",
+    "ResolvedInclude",
+    "validate_include_name",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +105,9 @@ IncludeSource = FileSource | MemorySource
 class IncludeRequest:
     """Context passed to an ``IncludeResolver`` for one ``!include`` read.
 
-    ``name`` is the requested include path. ``including`` is the current source
+    ``name`` is the literal local include path. Selectors are separate mapping
+    options and are never embedded in or decoded from this path.
+    ``including`` is the current source
     or ``None`` for a source-free stream. ``search_paths`` control lookup order;
     ``allowed_roots`` are the authorization boundary. The loader has already
     normalized both root tuples before invoking a resolver.
@@ -99,11 +120,11 @@ class IncludeRequest:
     including: IncludeSource | None
     search_paths: tuple[IncludeRoot, ...]
     allowed_roots: tuple[IncludeRoot, ...]
-    include_search: IncludeSearch = "local-first"
+    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH
 
     def __post_init__(self) -> None:
         """Reject unsupported lookup policies at the request boundary."""
-        validate_include_search(self.include_search)
+        _validate_include_search(self.include_search)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +210,7 @@ class FileSystemIncludeResolver(IncludeResolver):
             raise ValueError("filesystem resolver cannot use a non-filesystem search path")
 
         current_file = request.including.path if isinstance(request.including, FileSource) else None
-        path = resolve_include_file(
+        path = _resolve_include_file(
             request.name, current_file, search_paths, roots, include_search=request.include_search
         )
         return ResolvedInclude(FileSource(path), lambda: path.open("rb"))
@@ -247,12 +268,12 @@ class MemoryIncludeResolver(IncludeResolver):
             local = request.including.path.parent
         elif isinstance(request.including, FileSource):
             raise ValueError("memory resolver cannot resolve relative to a filesystem source")
-        if is_explicit_relative(request.name):
+        if _is_explicit_relative(request.name):
             if local is None:
                 raise ValueError("explicit relative includes require an including source")
             locations = (local,)
         else:
-            locations = search_locations(local, (PurePosixPath("."),), request.include_search)
+            locations = _search_locations(local, (PurePosixPath("."),), request.include_search)
         candidates = (location / requested for location in locations)
 
         key: str | None = None

@@ -1,19 +1,20 @@
 # yaml-compose
 
-**Compose configuration with YAML.**
+[Language specification](docs/sdc/README.md) · [Conformance cases](docs/sdc/conformance.md)
 
-`yaml-compose` lets YAML files share defaults and describe how values combine. It adds
-explicit include and overlay operations while keeping the result as ordinary Python data.
+yaml-compose combines YAML documents using includes, mapping overlays and list insertion.
 
-## Getting started
+## Python implementation
 
-Install from a checkout:
+The manifest writer, structured includes, JSON Pointer, JSONPath, YAML streams and
+bundle utility require **yaml-compose 0.1.2 or later**. See the [changelog](CHANGELOG.md)
+for changes since [0.1.1](https://pypi.org/project/yaml-compose/0.1.1/).
+
+Install from a source checkout with Python 3.10 or later.
 
 ```shell
 python -m pip install .
 ```
-
-Python 3.10 or later is required.
 
 Create a base configuration:
 
@@ -55,9 +56,26 @@ The included port and logging settings are retained, local values override the b
 `token` is removed. The `%LOADER YamlCompose` header opts this file into composition;
 ordinary YAML files can still be loaded as ordinary YAML.
 
+## Copy a configuration and its dependencies
+
+**Check contents before sharing.** Bundles contain entire sources, including secrets
+that selectors or `!delete` leave out of the resolved data.
+
+```python
+from yaml_compose import bundle
+
+entry = bundle("production.yaml", "dist/site")
+archive = bundle("production.yaml", "dist/site.zip")
+```
+
+Use a new destination. Open `main.yaml` in the folder or extracted ZIP.
+See [portable copies](docs/manifests.md#portable-copies) for options and verification.
+
 ## How composition works
 
-- `<<` performs PyYAML's familiar shallow mapping merge; `<<<` recursively merges mappings.
+- `<<` and `!!merge '<<'` perform shallow merge.
+- Use `<<<` alone for recursive merge. The writer spells the same key `!deep-merge '<<<'`.
+  The tag marks the operation and the scalar supplies the key. Use one merge key per mapping.
 - Explicit local keys override inherited values. When several sources are listed, earlier
   sources take precedence over later ones.
 - Lists replace inherited lists. Use `!spread` to insert items from a sequence where they
@@ -74,87 +92,34 @@ See [worked examples](docs/examples.md) for merge precedence, nested includes, s
 replacement, deletion, and list behavior. The [design notes](docs/design-notes.md) explain
 how the composition rules relate to YAML and PyYAML.
 
-## Include other files
-
-Use `!include` for structured data. The resolved filename selects the parser; YAML remains
-the composition layer, so included mappings can participate in the same merge operations.
-
-| Tag              | Input                                | Result                              |
-| ---------------- | ------------------------------------ | ----------------------------------- |
-| `!include`       | YAML, JSON-family, TOML, INI, dotenv | Native Python value                 |
-| `!include-table` | CSV or registered table adapter      | Rows of strings; first row included |
-| `!include-text`  | UTF-8 text                           | Exact decoded string                |
-| `!include-raw`   | Any file                             | Exact bytes                         |
-
-JSON5 is optional; install `yaml-compose[json5]` to use it. JSON Lines and NDJSON produce
-ordered lists of records. CSV needs no Python setup and does not infer headers or convert
-cell values. Custom table adapters, such as a caller-supplied TSV parser, can also use
-`!include-table`; no other table formats are guessed. TOML date and time values remain Python
-`date`, `time`, or `datetime` objects.
-Raw includes return bytes, which need explicit conversion before JSON serialization.
-
-For parser details and the format adapter API, see the [included formats guide](docs/formats.md).
-The [worked format examples](docs/examples.md#include-json-and-toml-sources) cover JSON,
-TOML, JSONC, JSON5, JSON Lines, NDJSON, and CSV. See the [INI, dotenv, and text examples](docs/examples.md#ini-dotenv-and-text-includes)
-for string, text, and raw includes.
-
-## Write a manifest from Python
-
-Use an explicit marker for literal relative includes; ordinary strings remain ordinary YAML values.
-
-```python
-from yaml_compose import Include, dump
-
-dump({"base": Include("base.yaml"), "label": "base.yaml"}, "manifest.yaml")
-```
+## Select and write
 
 ```yaml
-%LOADER YamlCompose
----
-base: !include 'base.yaml'
-label: base.yaml
+service: !include {path: settings.json, json_pointer: /service}
+names: !include {path: catalog.json, json_path: '$.items[*].name'}
+events: !include {path: events.yaml, documents: all}
+profiles: !include {sources: [base.yaml, {glob: 'profiles/*.yaml'}]}
 ```
 
-Use `IncludeTable` to emit `!include-table` explicitly for a CSV table. The writer does not infer tags from extensions:
+JSON Pointer selects one value. JSONPath returns a list and runs in-process without
+a timeout. Use trusted queries.
 
-```python
-from yaml_compose import Include, IncludeTable, dump
+| Python task                             | Entry point                                              |
+| --------------------------------------- | -------------------------------------------------------- |
+| Read or write one document              | `load_yaml_file(path)` · `dump(value, path)`             |
+| Read or write a stream                  | `load_yaml_file_all(path)` · `dump_all(documents, path)` |
+| Keep an include in the output           | `dump({"base": Include("base.yaml")}, path)`             |
+| Force composition for a headerless file | `load_yaml_file(path, loader_tag=COMPOSE_LOADER_TAG)`    |
 
-dump({"settings": Include("settings.json"), "rows": IncludeTable("data.csv")}, "manifest.yaml")
-```
-
-The writer emits one UTF-8 document using PyYAML's safe dumper. It does not read or resolve the referenced files.
-Relative includes are resolved by the loader when the manifest is read. This is not a round-trip editor:
-comments, formatting, and structured include options are outside this writer's scope.
-
-## Loading and include boundaries
-
-`load_yaml_file` handles both ordinary YAML and documents opted into composition. Use
-`load_yaml_compose` when you want to explicitly select composition. For repeated loads or
-shared policies, configure a `YamlConfigLoader` once. The default parser uses PyYAML's
-`SafeLoader`; applications can provide a trusted custom loader for their own YAML tags.
-
-Filesystem includes resolve relative to the file containing the reference. The default
-resolver is local-only; it does not fetch URLs. Resolved files must stay within allowed roots,
-and configurable limits bound include depth, file count, per-file size, and total included
-bytes. The same checks apply to YAML, structured formats, text, raw bytes, and CSV tables.
-Applications can supply an `IncludeResolver` for their own trusted sources; see the
-[format and adapter guide](docs/formats.md) and [in-memory example](examples/in_memory_config.py).
-
-Loading returns values, not an editable YAML syntax tree: comments, formatting, and per-key
-source provenance are not retained. PyYAML's scalar resolution rules remain in effect, and
-explicit duplicate mapping keys are rejected.
-
-When a nested include fails, the original PyYAML exception type and leaf mark are preserved.
-The error prints the route from the root include site to the failing source. Call
-`get_include_route(error)` for a typed tuple of `IncludeRouteFrame` values; each frame has the
-including source, one-based line and column, tag, requested path, and resolved source when
-available.
+Loading resolves references. Use [manifest markers](docs/manifests.md) to write them.
 
 ## Explore
 
 - The [examples index](examples/README.md) lists runnable examples and expected results;
   [tests/test_examples.py](tests/test_examples.py) verifies those results.
+- [Selectors, CSV tables, text lines and raw bytes](docs/formats.md#include-options-and-selection)
+- [JSONPath filters and limits](docs/jsonpath.md)
+- [Writing manifests, rebasing paths and reading streams](docs/manifests.md)
 - [Included formats and custom adapters](docs/formats.md)
 - [Worked loading examples](docs/examples.md)
 - [Composition design notes](docs/design-notes.md)

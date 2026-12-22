@@ -10,3 +10,7 @@ def load_example() -> object:
     root = Path(__file__).with_name("include_csv")
     config = root / "main.yaml"
     return YamlConfigLoader().load_file(config)
+
+
+if __name__ == "__main__":
+    print(load_example())

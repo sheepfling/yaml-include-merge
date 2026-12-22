@@ -13,6 +13,14 @@ from dataclasses import asdict, dataclass
 
 from ._unset import UNSET, UnsetType
 
+__all__ = (
+    "DEFAULT_INCLUDE_LIMITS",
+    "IncludeLimits",
+    "get_default_include_limits",
+    "resolve_include_limits",
+    "set_default_include_limits",
+)
+
 
 def _resolve_limit(value: int | UnsetType | None, default: int | None) -> int | None:
     """Resolve an omitted override; the resulting profile validates its fields."""
@@ -47,6 +55,9 @@ class IncludeLimits:
         max_file_bytes: Maximum encoded bytes read from one included file, or ``None``.
         max_total_include_bytes: Maximum encoded bytes read across all includes,
             or ``None``.
+        max_glob_steps: Maximum source-setup and directory/pattern states plus
+            directory entries examined across all globs, or ``None``. This
+            setting is available through the profile, not a keyword override.
 
     """
 
@@ -54,6 +65,23 @@ class IncludeLimits:
     max_include_files: int | None = _DEFAULT_MAX_INCLUDE_FILES
     max_file_bytes: int | None = _DEFAULT_MAX_FILE_BYTES
     max_total_include_bytes: int | None = _DEFAULT_MAX_TOTAL_INCLUDE_BYTES
+    max_glob_steps: int | None = 100_000
+
+    @classmethod
+    def generous(cls) -> IncludeLimits:
+        """Return finite enlarged budgets for trusted, larger configurations.
+
+        Defaults and process-wide settings are unchanged. The profile allows
+        64 include levels, 8192 reads, 64 MiB per file, 512 MiB total, and
+        one million glob steps. It does not bound constructed-object memory.
+        """
+        return cls(
+            max_include_depth=64,
+            max_include_files=8192,
+            max_file_bytes=64 * 1024 * 1024,
+            max_total_include_bytes=512 * 1024 * 1024,
+            max_glob_steps=1_000_000,
+        )
 
     def __post_init__(self) -> None:
         """Reject invalid bounds before a limits profile can be used."""
@@ -62,6 +90,7 @@ class IncludeLimits:
             self.max_include_files,
             self.max_file_bytes,
             self.max_total_include_bytes,
+            self.max_glob_steps,
         )
         if any(value is not None and (type(value) is not int or value < 0) for value in values):
             raise ValueError("include limits must be non-negative integers or None")
@@ -126,4 +155,5 @@ def resolve_include_limits(
         max_include_files=_resolve_limit(max_include_files, defaults.max_include_files),
         max_file_bytes=_resolve_limit(max_file_bytes, defaults.max_file_bytes),
         max_total_include_bytes=_resolve_limit(max_total_include_bytes, defaults.max_total_include_bytes),
+        max_glob_steps=defaults.max_glob_steps,
     )

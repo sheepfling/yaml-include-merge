@@ -1,5 +1,7 @@
 """Safe YAML loading with file includes and mapping overlays."""
 
+from ._bundle import bundle
+from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits
 from ._overlays import YamlType
 from ._search import IncludeSearch
 from ._unset import UNSET, UnsetType
@@ -31,9 +33,11 @@ from .loader import (
     YamlConfigLoader,
     YamlIncludeError,
     get_include_route,
+    load_yaml_all,
     load_yaml_compose,
     load_yaml_dispatch,
     load_yaml_file,
+    load_yaml_file_all,
 )
 from .resolver import (
     FileRoot,
@@ -51,6 +55,7 @@ from .resolver import (
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
+    DEEP_MERGE_TAG,
     DELETE_TAG,
     INCLUDE_RAW_TAG,
     INCLUDE_TABLE_TAG,
@@ -62,12 +67,14 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import Include, IncludeTable, dump
+from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, WriterPathMode, dump, dump_all
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
     "DEEP_MERGE_KEY",
+    "DEEP_MERGE_TAG",
     "DEFAULT_INCLUDE_LIMITS",
+    "DEFAULT_JSONPATH_LIMITS",
     "DELETE_TAG",
     "INCLUDE_RAW_TAG",
     "INCLUDE_TABLE_TAG",
@@ -80,6 +87,7 @@ __all__ = (
     "SPREAD_TAG",
     "UNSET",
     "CsvAdapter",
+    "DeepMerge",
     "DotenvAdapter",
     "FileRoot",
     "FileSource",
@@ -95,6 +103,7 @@ __all__ = (
     "Include",
     "IncludeLimits",
     "IncludeLoader",
+    "IncludeRaw",
     "IncludeRequest",
     "IncludeResolver",
     "IncludeRoot",
@@ -102,7 +111,9 @@ __all__ = (
     "IncludeSearch",
     "IncludeSource",
     "IncludeTable",
+    "IncludeText",
     "IniAdapter",
+    "JsonPathLimits",
     "MemoryIncludeResolver",
     "MemoryRoot",
     "MemorySource",
@@ -111,14 +122,19 @@ __all__ = (
     "ResolvedInclude",
     "UnknownFormatError",
     "UnsetType",
+    "WriterPathMode",
     "YamlConfigLoader",
     "YamlIncludeError",
     "YamlType",
+    "bundle",
     "dump",
+    "dump_all",
     "get_default_include_limits",
     "get_include_route",
+    "load_yaml_all",
     "load_yaml_compose",
     "load_yaml_dispatch",
     "load_yaml_file",
+    "load_yaml_file_all",
     "set_default_include_limits",
 )

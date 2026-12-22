@@ -21,10 +21,10 @@ def test_dump_compose_manifest(tmp_path: Path) -> None:
     assert load_yaml_file(path) == {"base": {"name": "café"}, "label": "with # café.yaml"}
 
 
-@pytest.mark.parametrize("path", ["", "/base.yaml", "C:base.yaml", "C:/base.yaml", r"\base.yaml"])
+@pytest.mark.parametrize("path", ["", "C:base.yaml", r"\base.yaml"])
 @pytest.mark.parametrize("marker", [Include, IncludeTable])
-def test_include_requires_relative_path(path: str, marker: type[Include] | type[IncludeTable]) -> None:
-    with pytest.raises(ValueError, match="relative path"):
+def test_include_rejects_ambiguous_paths(path: str, marker: type[Include] | type[IncludeTable]) -> None:
+    with pytest.raises(ValueError, match=r"relative path|non-empty local paths"):
         marker(path)
 
 
