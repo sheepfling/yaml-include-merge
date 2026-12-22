@@ -1,9 +1,9 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-22)
 
-This release adds selection within included files, multi-document YAML, manifest writing
-and portable bundles.
+Select data from included files, read and write multi-document YAML, and copy a
+configuration with its dependencies to a folder or ZIP archive.
 
 ### Composition and selection
 
@@ -26,8 +26,8 @@ and portable bundles.
   `IncludeTable` and `DeepMerge()`. Preserve paths or convert them to relative or absolute
   paths with `path_mode` and `source_root`.
 - Copy a configuration and its filesystem dependencies with `bundle()`.
-  The folder or ZIP reloads from `main.yaml`. Bundles include complete source data, even
-  when selectors expose only a subset.
+  Open `main.yaml` in the folder or extracted ZIP. Inspect bundles before sharing them.
+  They retain complete sources, including secrets omitted by selectors or `!delete`.
 - Add a [language specification draft](docs/sdc/README.md) and
   [language-neutral conformance cases](docs/sdc/conformance.md).
 

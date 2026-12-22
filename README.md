@@ -6,15 +6,14 @@ yaml-compose combines YAML documents using includes, mapping overlays and list i
 
 ## Python implementation
 
-The manifest writer, structured includes, JSON Pointer, JSONPath, YAML streams and
-bundle utility require **yaml-compose 0.1.2 or later**. See the [changelog](CHANGELOG.md)
-for changes since [0.1.1](https://pypi.org/project/yaml-compose/0.1.1/).
-
-Install from a source checkout with Python 3.10 or later.
+Use Python 3.10 or later. Install the release from PyPI with
 
 ```shell
-python -m pip install .
+python -m pip install "yaml-compose>=0.1.2"
 ```
+
+For a source checkout, run `python -m pip install .` from the repository root.
+See the [changelog](CHANGELOG.md) for changes since [0.1.1](https://pypi.org/project/yaml-compose/0.1.1/).
 
 Create a base configuration:
 
