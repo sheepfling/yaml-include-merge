@@ -10,11 +10,14 @@ from .resolver import validate_include_name
 WriterPathMode = Literal["preserve", "relative", "absolute"]
 
 
-def validate_writer_path(name: str) -> None:
+def validate_writer_path(name: object) -> str:
     """Allow relative and native absolute paths, excluding ambiguous drive names."""
+    if not isinstance(name, str):
+        raise ValueError("expected a string path")
     if PureWindowsPath(name).anchor and not Path(name).is_absolute():
         raise ValueError("expected a relative path or native absolute path")
     validate_include_name(name, allow_absolute=True)
+    return name
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +43,6 @@ class WriterPaths:
 
     def render(self, name: str, *, glob: bool = False) -> str:
         """Rebase only the fixed prefix, retaining wildcard segments verbatim."""
-        validate_writer_path(name)
         if self.mode == "preserve":
             return name
         path = Path(name)

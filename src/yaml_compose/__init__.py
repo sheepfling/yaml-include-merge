@@ -1,7 +1,7 @@
 """Safe YAML loading with file includes and mapping overlays."""
 
 from ._bundle import bundle
-from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits
+from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimitError, JsonPathLimits
 from ._overlays import YamlType
 from ._search import IncludeSearch
 from ._unset import UNSET, UnsetType
@@ -113,6 +113,7 @@ __all__ = (
     "IncludeTable",
     "IncludeText",
     "IniAdapter",
+    "JsonPathLimitError",
     "JsonPathLimits",
     "LineRange",
     "MemoryIncludeResolver",

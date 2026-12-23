@@ -9,6 +9,10 @@
 - Use `LineRange(start=2, end=4)` with `IncludeText` for one-based, inclusive lines.
   Existing mappings still work. The marker snapshots the bounds and rejects invalid ranges
   and unsupported text encodings at construction, before `dump`.
+- `Include` snapshots its sources. Invalid source forms, selector options and `IncludeRaw`
+  byte ranges now raise `ValueError` at construction.
+- Inspect `JsonPathLimitError.resource` and `.maximum` on the chained cause of a YAML
+  error to identify which JSONPath limit stopped selection.
 
 ## 0.1.2 (2026-12-22)
 

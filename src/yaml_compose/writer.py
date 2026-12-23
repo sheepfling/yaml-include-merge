@@ -1,6 +1,6 @@
 """Write YAML documents with explicit yaml-compose includes."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field
 from os import PathLike
 from pathlib import Path
@@ -10,7 +10,13 @@ import yaml
 from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
 from yaml.resolver import BaseResolver
 
-from ._include_specs import LineRange, parse_include_spec, parse_many_include_spec, validate_text_encoding
+from ._include_specs import (
+    LineRange,
+    validate_byte_count,
+    validate_documents,
+    validate_selectors,
+    validate_text_encoding,
+)
 from ._writer_paths import WriterPathMode, WriterPaths, validate_writer_path
 from .tags import (
     COMPOSE_LOADER_TAG,
@@ -41,6 +47,45 @@ class DeepMerge:
     """Use as a mapping key to emit an explicit recursive merge directive."""
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class _Source(Mapping[str, str]):
+    """Preserve the explicit mapping spelling without retaining caller-owned data."""
+
+    kind: Literal["path", "glob"]
+    value: str
+
+    def __getitem__(self, key: str) -> str:
+        if key != self.kind:
+            raise KeyError(key)
+        return self.value
+
+    def __iter__(self) -> Iterator[str]:
+        yield self.kind
+
+    def __len__(self) -> int:
+        return 1
+
+
+def _source(entry: object) -> str | _Source:
+    if isinstance(entry, str):
+        return validate_writer_path(entry)
+    if not isinstance(entry, Mapping):
+        raise ValueError("each source must be a path or a mapping")
+    options = cast(Mapping[object, object], entry)
+    if len(options) != 1:
+        raise ValueError("each source mapping must contain exactly one path or glob")
+    kind, value = next(iter(options.items()))
+    if kind not in ("path", "glob"):
+        raise ValueError(f"unknown source option {kind!r}")
+    return _Source(kind, validate_writer_path(value))
+
+
+def _sources(entries: object) -> tuple[str | _Source, ...]:
+    if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)) or not entries:
+        raise ValueError("sources must be a non-empty sequence of entries")
+    return tuple(_source(entry) for entry in cast(Sequence[object], entries))
+
+
 @dataclass(frozen=True, slots=True)
 class Include:
     """Emit a literal path or an ordered collection with optional selection."""
@@ -53,13 +98,16 @@ class Include:
     json_path: str | None = None
 
     def __post_init__(self) -> None:
-        """Require exactly one source form."""
+        """Snapshot sources and reject invalid options before writing."""
         if (self.path is None) == (self.sources is None):
             raise ValueError("Include requires exactly one of path or sources")
         if self.path is not None:
             validate_writer_path(self.path)
-        if isinstance(self.sources, str):
-            raise ValueError("sources must be a sequence of entries, not a string")
+        if self.sources is not None:
+            object.__setattr__(self, "sources", _sources(self.sources))
+        if self.documents is not None:
+            validate_documents(self.documents)
+        validate_selectors(self.json_pointer, self.json_path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +129,7 @@ class IncludeText:
     encoding: str | None = field(default=None, kw_only=True)
     lines: LineRange | None = field(default=None, kw_only=True)
 
+    # A generated initializer would require LineRange from callers or expose a weaker lines type.
     def __init__(self, path: str, *, encoding: str | None = None, lines: Mapping[str, int] | None = None) -> None:
         """Capture a validated range while accepting existing mapping inputs."""
         validate_writer_path(path)
@@ -118,6 +167,10 @@ class IncludeRaw:
     def __post_init__(self) -> None:
         """Require a local path."""
         validate_writer_path(self.path)
+        if self.offset is not None:
+            validate_byte_count(self.offset, name="offset")
+        if self.length is not None:
+            validate_byte_count(self.length, name="length")
 
 
 class _ComposeDumper(SafeDumper):
@@ -144,8 +197,8 @@ def _can_supply_mapping(node: Node) -> bool:
         return True
     if not isinstance(node, MappingNode) or any(key.value == "sources" for key, _ in node.value):
         return False
-    spec = parse_include_spec(node, tag=INCLUDE_TAG)
-    return spec.json_path is None and (not spec.all_documents or bool(spec.json_pointer))
+    options = {key.value: value.value for key, value in node.value}
+    return "json_path" not in options and (options.get("documents") != "all" or bool(options.get("json_pointer")))
 
 
 def _represent_deep_merge(_dumper: _ComposeDumper, _value: DeepMerge) -> ScalarNode:
@@ -161,20 +214,19 @@ def _represent_options(dumper: _ComposeDumper, tag: str, path: str | None, **opt
     if path is not None and len(fields) == 1:
         return ScalarNode(tag, path)
 
-    # IncludeText already owns an immutable, validated range and encoding.
-    node: MappingNode = dumper.represent_mapping(tag, fields)
-    if "sources" in fields:
-        for source in parse_many_include_spec(node).sources:
-            source.node.value = dumper.paths.render(source.path, glob=source.glob)
-    elif tag != INCLUDE_TEXT_TAG:
-        parse_include_spec(node, tag=tag)
-    return node
+    return dumper.represent_mapping(tag, fields)
 
 
 def _represent_include(dumper: _ComposeDumper, value: Include) -> Node:
-    sources = None
+    sources: list[str | dict[str, str]] | None = None
     if value.sources is not None:
-        sources = [entry if isinstance(entry, str) else dict(entry) for entry in value.sources]
+        sources = []
+        for entry in value.sources:
+            if isinstance(entry, str):
+                sources.append(dumper.paths.render(entry))
+            else:
+                kind, path = next(iter(entry.items()))
+                sources.append({kind: dumper.paths.render(path, glob=kind == "glob")})
     return _represent_options(
         dumper,
         INCLUDE_TAG,

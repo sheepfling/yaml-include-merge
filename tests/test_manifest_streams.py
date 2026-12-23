@@ -1,5 +1,6 @@
 """Round trips between the manifest writer and both document modes."""
 
+from collections.abc import Callable, Iterator
 from dataclasses import FrozenInstanceError
 from io import StringIO
 from pathlib import Path
@@ -96,23 +97,49 @@ def test_document_boundaries(header: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "marker",
+    "make_marker",
     [
-        Include("a", json_pointer="/x", json_path="$"),
-        Include("a", json_pointer="bad"),
-        Include(sources=[]),
-        Include(sources=[{"glob": "C:bad/*"}]),
-        Include(sources=[{"glob": "*", "path": "a"}]),
-        IncludeRaw("a", offset=-1),
-        IncludeRaw("a", length=True),
+        lambda: Include("a", json_pointer="/x", json_path="$"),
+        lambda: Include("a", json_pointer="bad"),
+        lambda: Include(sources=[]),
+        lambda: Include(sources=[{"glob": "C:bad/*"}]),
+        lambda: Include(sources=[{"glob": "*", "path": "a"}]),
+        lambda: IncludeRaw("a", offset=-1),
+        lambda: IncludeRaw("a", length=True),
+        lambda: Include("a", json_path=""),
+        lambda: Include(sources=[{"unknown": "x"}]),
     ],
 )
-def test_invalid_later_marker_preserves_file(tmp_path: Path, marker: object) -> None:
+def test_invalid_later_marker_preserves_file(tmp_path: Path, make_marker: Callable[[], object]) -> None:
+    def documents() -> Iterator[object]:
+        yield 1
+        yield make_marker()
+
     path = tmp_path / "original"
     path.write_bytes(b"original")
     with pytest.raises(ValueError):
-        dump_all([1, marker], path)
+        make_marker()
+    with pytest.raises(ValueError):
+        dump_all(documents(), path)
     assert path.read_bytes() == b"original"
+
+
+def test_sources_are_snapshots(tmp_path: Path) -> None:
+    pattern = {"glob": "*.json"}
+    sources = [pattern]
+    marker = Include(sources=sources)
+    pattern["glob"] = "*.yaml"
+    sources.clear()
+    assert marker.sources == ({"glob": "*.json"},)
+    destination = tmp_path / "main.yaml"
+    dump(marker, destination)
+    assert "*.json" in destination.read_text(encoding="utf-8")
+
+
+def test_bare_mapping_is_not_a_source_sequence() -> None:
+    with pytest.raises(ValueError, match="sequence"):
+        # Exercise invalid input from untyped callers.
+        Include(sources={"glob": "*.yaml"})  # pyright: ignore[reportArgumentType]
 
 
 def test_source_forms_are_exclusive() -> None:
@@ -140,7 +167,7 @@ def test_text_marker_rejects_invalid_lines_at_construction(lines: dict[str, int]
         IncludeText("notes", lines=lines)
 
 
-@pytest.mark.parametrize("encoding", ["", "hex", "not-a-real-encoding"])
+@pytest.mark.parametrize("encoding", ["", "hex", "locale", "not-a-real-encoding"])
 def test_text_marker_rejects_invalid_codec_at_construction(encoding: str) -> None:
     with pytest.raises(ValueError, match="encoding"):
         IncludeText("notes", encoding=encoding)

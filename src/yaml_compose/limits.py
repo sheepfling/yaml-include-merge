@@ -9,7 +9,7 @@ change an existing loader.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 
 from ._unset import UNSET, UnsetType
 
@@ -85,15 +85,10 @@ class IncludeLimits:
 
     def __post_init__(self) -> None:
         """Reject invalid bounds before a limits profile can be used."""
-        values = (
-            self.max_include_depth,
-            self.max_include_files,
-            self.max_file_bytes,
-            self.max_total_include_bytes,
-            self.max_glob_steps,
-        )
-        if any(value is not None and (type(value) is not int or value < 0) for value in values):
-            raise ValueError("include limits must be non-negative integers or None")
+        for field in fields(IncludeLimits):
+            value: object = getattr(self, field.name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError("include limits must be non-negative integers or None")
 
 
 def _copy_limits(limits: IncludeLimits) -> IncludeLimits:
@@ -101,7 +96,7 @@ def _copy_limits(limits: IncludeLimits) -> IncludeLimits:
     return IncludeLimits(**asdict(limits))
 
 
-DEFAULT_INCLUDE_LIMITS = IncludeLimits()
+DEFAULT_INCLUDE_LIMITS: IncludeLimits = IncludeLimits()
 _configured_default_limits = _copy_limits(DEFAULT_INCLUDE_LIMITS)
 
 

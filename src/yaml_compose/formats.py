@@ -13,13 +13,30 @@ import importlib
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from io import StringIO
 from typing import ClassVar, Final, Literal, NoReturn, Protocol, cast, get_args
 
 from ._compat import toml_parser_module
 from .resolver import IncludeSource
+
+__all__ = (
+    "CsvAdapter",
+    "DotenvAdapter",
+    "FormatAdapter",
+    "FormatCapability",
+    "FormatDependencyError",
+    "FormatDescriptor",
+    "FormatInput",
+    "FormatParseError",
+    "FormatRegistry",
+    "FormatSelection",
+    "IniAdapter",
+    "NdjsonAdapter",
+    "RecordFormatAdapter",
+    "UnknownFormatError",
+)
 
 _FORMAT_ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
 FormatCapability = Literal["document", "records", "table"]
@@ -147,7 +164,7 @@ class _Json5Parser(Protocol):
     ) -> object: ...
 
 
-def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _unique_json_object(pairs: Iterable[tuple[str, object]]) -> dict[str, object]:
     """Construct a JSON object while rejecting duplicate keys."""
     result: dict[str, object] = {}
     for key, value in pairs:
@@ -673,21 +690,3 @@ class FormatRegistry:
         snapshot._filenames = dict(self._filenames)
         snapshot._frozen = True
         return snapshot
-
-
-__all__ = (
-    "CsvAdapter",
-    "DotenvAdapter",
-    "FormatAdapter",
-    "FormatCapability",
-    "FormatDependencyError",
-    "FormatDescriptor",
-    "FormatInput",
-    "FormatParseError",
-    "FormatRegistry",
-    "FormatSelection",
-    "IniAdapter",
-    "NdjsonAdapter",
-    "RecordFormatAdapter",
-    "UnknownFormatError",
-)

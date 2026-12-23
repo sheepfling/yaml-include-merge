@@ -20,4 +20,4 @@ class UnsetType:
         return "UNSET"
 
 
-UNSET = UnsetType()
+UNSET: UnsetType = UnsetType()

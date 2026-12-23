@@ -120,6 +120,10 @@ loader = YamlConfigLoader(
 )
 ```
 
+When selection exceeds a limit, the YAML error has a `yaml_compose.JsonPathLimitError`
+as its `__cause__`. Its `resource` identifies the bound (for example, `"matches"`) and
+`maximum` gives the configured integer limit. Use `get_include_route(error)` for the include chain.
+
 ## Larger trusted configurations
 
 Choose finite, enlarged profiles explicitly rather than disabling bounds:

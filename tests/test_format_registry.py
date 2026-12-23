@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from io import BytesIO, StringIO
 from pathlib import Path
-from typing import ClassVar
+from typing import BinaryIO, ClassVar
 
 import pytest
 import yaml
@@ -211,7 +211,7 @@ def test_explicit_format_selection_overrides_suffix_and_unknown_id_is_marked(tes
             self.opened = False
 
         def resolve(self, request: IncludeRequest) -> ResolvedInclude:
-            def open_binary():
+            def open_binary() -> BinaryIO:
                 self.opened = True
                 return actual.open("rb")
 
@@ -332,7 +332,7 @@ def test_plugin_uses_shared_root_and_byte_limits_before_parsing(test_path: Path)
         def resolve(self, request: IncludeRequest) -> ResolvedInclude:
             return ResolvedInclude(FileSource(self.source), self.open)
 
-        def open(self):
+        def open(self) -> BinaryIO:
             self.opened = True
             return self.source.open("rb")
 

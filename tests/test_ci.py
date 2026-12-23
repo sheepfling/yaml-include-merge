@@ -13,11 +13,17 @@ import pytest
 import yaml
 
 from scripts import check_pyright, ci
+from yaml_compose._compat import toml_parser_module
 
 
 def test_hosted_matrix_covers_declared_versions_and_runs_python_checks(repo_root: Path) -> None:
     metadata = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
     versions = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', metadata)
+    config = toml_parser_module().loads(metadata)
+    assert config["project"]["requires-python"] == f">={versions[0]}"
+    assert config["tool"]["ruff"]["target-version"] == "py" + versions[0].replace(".", "")
+    assert config["tool"]["pyright"]["pythonVersion"] == versions[0]
+    assert config["tool"]["pyright"]["typeCheckingMode"] == "strict"
     workflow = cast(dict[str, Any], yaml.safe_load((repo_root / ".github/workflows/ci.yml").read_text()))
     job = workflow["jobs"]["test"]
     assert job["strategy"]["matrix"]["python-version"] == versions

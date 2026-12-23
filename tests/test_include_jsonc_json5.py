@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from io import BytesIO, StringIO
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import BinaryIO, cast
 
 import pytest
 import yaml
@@ -338,7 +338,7 @@ def test_jsonc_and_json5_share_allowed_roots_and_per_file_budgets(test_path: Pat
         def resolve(self, request: IncludeRequest) -> ResolvedInclude:
             return ResolvedInclude(FileSource(outside), self.open)
 
-        def open(self):
+        def open(self) -> BinaryIO:
             self.opened = True
             return outside.open("rb")
 

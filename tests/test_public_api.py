@@ -28,12 +28,19 @@ def test_public_module_exports(source: Path) -> None:
     for name in exports:
         assert not name.startswith("_")
         assert hasattr(module, name)
-    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    assert ast.get_docstring(tree)
+    declaration = next(node for node in tree.body[1:] if not isinstance(node, (ast.Import, ast.ImportFrom)))
+    assert isinstance(declaration, ast.Assign)
+    assert len(declaration.targets) == 1 and isinstance(declaration.targets[0], ast.Name)
+    assert declaration.targets[0].id == "__all__"
+    assert ast.literal_eval(declaration.value) == exports
+    for node in tree.body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
             assert node.name in exports
 
 
-def _public_annotations(value: Any) -> Iterator[Any]:
+def _public_annotations(value: object) -> Iterator[object]:
     if inspect.isclass(value):
         for field, hint in get_type_hints(value).items():
             if not field.startswith("_"):
@@ -56,7 +63,7 @@ def _public_annotations(value: Any) -> Iterator[Any]:
         yield value  # Includes aliases such as IncludeRoot and YamlType.
 
 
-def _package_types(annotation: Any) -> Iterator[type]:
+def _package_types(annotation: object) -> Iterator[type]:
     # Callable[[A, B], R] stores its parameter types in a list.
     if isinstance(annotation, list):
         for parameter in cast(list[object], annotation):

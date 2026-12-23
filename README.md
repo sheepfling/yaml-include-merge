@@ -125,7 +125,7 @@ Loading resolves references. Use [manifest markers](docs/manifests.md) to write 
 
 ## Development
 
-Install the development tools and run the repository checks:
+Follow the [Python engineering policy](AGENTS.md). Install the development tools and run the repository checks.
 
 ```shell
 python -m pip install -e ".[dev]"

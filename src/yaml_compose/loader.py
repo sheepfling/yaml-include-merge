@@ -26,7 +26,7 @@ from ._compat import TypeVar
 from ._glob import expand_include_glob
 from ._include_errors import IncludeRouteFrame, attach_include_route, get_include_route, include_error
 from ._include_specs import IncludeSpec, parse_include_spec, parse_many_include_spec
-from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits, select_jsonpath
+from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimitError, JsonPathLimits, select_jsonpath
 from ._overlays import (
     DELETE,
     ReplaceMarker,
@@ -87,6 +87,7 @@ __all__ = (
     "IncludeLimits",
     "IncludeLoader",
     "IncludeRouteFrame",
+    "JsonPathLimitError",
     "JsonPathLimits",
     "YamlConfigLoader",
     "YamlDirective",
@@ -321,6 +322,19 @@ class IncludeLoader(SafeLoader):
     ``yaml_loader`` selects a PyYAML loader class
     whose custom constructors and resolvers are also used for nested files.
     """
+
+    current_file: Path | None
+    search_paths: tuple[IncludeRoot, ...]
+    allowed_roots: tuple[IncludeRoot, ...]
+    load_stack: tuple[IncludeSource, ...]
+    include_route: tuple[IncludeRouteFrame, ...]
+    include_resolver: IncludeResolver
+    source: IncludeSource | None
+    yaml_loader: type[object]
+    jsonpath_limits: JsonPathLimits
+    format_registry: FormatRegistry
+    allow_absolute_includes: bool
+    recursive_dispatch: bool
 
     def __init__(
         self,
@@ -600,11 +614,7 @@ class IncludeLoader(SafeLoader):
                     value = select_jsonpath(value, spec.json_path, self.jsonpath_limits)
             except (ValueError, TypeError, RuntimeError) as exc:
                 detail = str(exc)
-                if (
-                    spec.json_path is not None
-                    and isinstance(exc, ValueError)
-                    and detail.startswith("JSONPath maximum ")
-                ):
+                if isinstance(exc, JsonPathLimitError):
                     detail += (
                         "; for larger trusted inputs configure jsonpath_limits=JsonPathLimits.generous(); "
                         "see docs/jsonpath.md"
@@ -1823,6 +1833,15 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
     share its resolver, roots, ``include_search``, ``yaml_loader``, and
     per-instance ``max_*`` overrides.
     """
+
+    include_resolver: IncludeResolver | None
+    search_paths: tuple[str | os.PathLike[str] | IncludeRoot, ...]
+    allowed_roots: tuple[str | os.PathLike[str] | IncludeRoot, ...] | None
+    yaml_loader: type[object]
+    jsonpath_limits: JsonPathLimits
+    format_registry: FormatRegistry
+    allow_absolute_includes: bool
+    recursive_dispatch: bool
 
     @overload
     def __new__(

@@ -1,0 +1,38 @@
+# Python engineering policy
+
+Apply these rules to implementation and review. Check the full affected public contract before updating a PR.
+
+## Compatibility
+
+- Preserve supported imports, signatures, type guarantees, exceptions, validation and serialized forms.
+  Call out breaking changes explicitly. Document and justify any policy exception.
+- Keep package metadata, Ruff, strict Pyright and the test matrix aligned. This release line supports Python 3.10.
+  Raising the minimum to 3.12 would drop supported consumers. Until then use compatible aliases and generics
+  because 3.10 and 3.11 cannot parse native type statements or type parameters. Use the compatibility module
+  for defaulted type parameters on interpreters before 3.13.
+
+## Public contracts
+
+- Put a static, explicit, alphabetized `__all__` immediately after imports in public modules and API initializers.
+  Use conventional imports. Prefix internal modules and private definitions with an underscore.
+- Give every consumer-facing type a supported import path. Re-export only where useful. Consume public dependency APIs.
+- Annotate parameters, returns, fields and public attributes. Accept the least restrictive interface that works.
+  Return the most precise supported type. Reserve `object` for arbitrary values. Resolve typing errors at their source.
+- Write concise Google-style docstrings for packages, modules, classes, construction, functions, methods and properties.
+  Explain behavior, side effects, constraints and exceptions where relevant.
+
+## Implementation
+
+- Parse boundary input once into meaningful domain types. Centralize invariants and dispatch.
+  Use literals, enums, typed records and explicit variants where they prevent invalid states.
+- Prefer generated constructors, frozen slotted value objects and keyword-only options where appropriate.
+  Snapshot mutable inputs and keep runtime and static signatures aligned.
+- If Pydantic is needed, use v2 native validation and serialization, annotated fields with descriptions,
+  validated defaults and explicit requiredness. For controlled schemas prefer forbidden extras.
+- Preserve structured diagnostics and chained causes. Keep diagnostic data stable and standard exception behavior intact.
+- Prefer straightforward native code. Avoid redundant wrappers, aliases, validation and boilerplate.
+
+## Before review
+
+Run `python -m scripts.ci` with development dependencies installed. Cover public imports, annotations,
+invalid inputs and reader/writer round trips with tests. Review semantic compatibility beyond the automated checks.

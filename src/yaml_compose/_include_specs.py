@@ -12,7 +12,7 @@ from __future__ import annotations
 import codecs
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from typing import Literal, get_args
 
 from yaml import MappingNode, Node, ScalarNode, SequenceNode
@@ -86,11 +86,12 @@ def validate_text_encoding(encoding: object) -> None:
     if not isinstance(encoding, str) or not encoding:
         raise ValueError("encoding must be a non-empty string")
     try:
-        codec = codecs.lookup(encoding)
-    except (LookupError, TypeError, UnicodeError) as exc:
+        # TextIOWrapper alone accepts "locale", which bytes.decode cannot resolve.
+        codecs.lookup(encoding)
+        with TextIOWrapper(BytesIO(), encoding=encoding):
+            pass
+    except (LookupError, TypeError, ValueError) as exc:
         raise ValueError(f"encoding {encoding!r} is not a supported text encoding") from exc
-    if not getattr(codec, "_is_text_encoding", True):
-        raise ValueError(f"encoding {encoding!r} is not a supported text encoding")
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,17 +148,26 @@ def _integer(node: Node, *, name: str) -> int:
 def _byte_count(node: Node, *, name: str) -> int:
     """Read a non-negative byte offset or length."""
     value = _integer(node, name=name)
-    if value < 0:
-        raise ValueError(f"{name} must be a non-negative integer")
+    validate_byte_count(value, name=name)
     return value
 
 
-def _all_documents(options: dict[_OptionName, Node]) -> bool:
+def validate_byte_count(value: object, *, name: str) -> None:
+    """Reject booleans and negative byte bounds."""
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+
+
+def _all_documents(options: Mapping[_OptionName, Node]) -> bool:
     """Validate the shared, explicit YAML stream mode without constructing tags."""
     documents = _string(options["documents"], name="documents") if "documents" in options else "single"
+    validate_documents(documents)
+    return documents == "all"
+
+
+def validate_documents(documents: str) -> None:
     if documents not in _DOCUMENT_MODES:
         raise ValueError("documents must be 'single' or 'all'")
-    return documents == "all"
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,15 +176,24 @@ class _JsonSelectors:
     json_path: str | None
 
 
-def _json_selectors(options: dict[_OptionName, Node]) -> _JsonSelectors:
+def _json_selectors(options: Mapping[_OptionName, Node]) -> _JsonSelectors:
     """Validate the same selector contract for single and collected sources."""
-    if "json_pointer" in options and "json_path" in options:
-        raise ValueError("json_pointer and json_path are mutually exclusive")
     pointer = _string(options["json_pointer"], name="json_pointer", empty=True) if "json_pointer" in options else None
-    if pointer is not None:
-        validate_json_pointer(pointer)
     query = _string(options["json_path"], name="json_path") if "json_path" in options else None
+    validate_selectors(pointer, query)
     return _JsonSelectors(json_pointer=pointer, json_path=query)
+
+
+def validate_selectors(pointer: object, query: object) -> None:
+    """Validate selector options without evaluating a query."""
+    if pointer is not None and query is not None:
+        raise ValueError("json_pointer and json_path are mutually exclusive")
+    if pointer is not None:
+        if not isinstance(pointer, str):
+            raise ValueError("json_pointer must be a string")
+        validate_json_pointer(pointer)
+    if query is not None and (not isinstance(query, str) or not query):
+        raise ValueError("json_path must be a non-empty string")
 
 
 def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
