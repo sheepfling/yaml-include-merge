@@ -20,6 +20,8 @@ def test_hosted_matrix_covers_declared_versions_and_runs_python_checks(repo_root
     metadata = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
     versions = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', metadata)
     config = toml_parser_module().loads(metadata)
+    # Keep a coordinated tooling upgrade from silently dropping the supported minimum.
+    assert versions[0] == "3.10"
     assert config["project"]["requires-python"] == f">={versions[0]}"
     assert config["tool"]["ruff"]["target-version"] == "py" + versions[0].replace(".", "")
     assert config["tool"]["pyright"]["pythonVersion"] == versions[0]

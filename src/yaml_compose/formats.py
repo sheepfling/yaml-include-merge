@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from io import StringIO
-from typing import ClassVar, Final, Literal, NoReturn, Protocol, cast, get_args
+from typing import ClassVar, Final, Literal, NoReturn, Protocol, TypeAlias, cast, get_args
 
 from ._compat import toml_parser_module
 from .resolver import IncludeSource
@@ -39,9 +39,9 @@ __all__ = (
 )
 
 _FORMAT_ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
-FormatCapability = Literal["document", "records", "table"]
+FormatCapability: TypeAlias = Literal["document", "records", "table"]
 _FORMAT_CAPABILITIES: tuple[str, ...] = get_args(FormatCapability)
-_YAML_FORMAT_ID: Final = "yaml"
+_YAML_FORMAT_ID: Final[str] = "yaml"
 
 
 @dataclass(frozen=True, slots=True)

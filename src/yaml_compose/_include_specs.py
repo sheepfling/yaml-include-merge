@@ -13,7 +13,7 @@ import codecs
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from io import BytesIO, StringIO, TextIOWrapper
-from typing import Literal, get_args
+from typing import Literal, TypeAlias, get_args
 
 from yaml import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.constructor import SafeConstructor
@@ -22,7 +22,7 @@ from yaml.resolver import BaseResolver
 from ._selectors import validate_json_pointer
 from .tags import INCLUDE_RAW_TAG, INCLUDE_TAG, INCLUDE_TEXT_TAG
 
-_OptionName = Literal[
+_OptionName: TypeAlias = Literal[
     "path",
     "sources",
     "glob",
@@ -36,7 +36,7 @@ _OptionName = Literal[
     "offset",
     "length",
 ]
-_DocumentMode = Literal["single", "all"]
+_DocumentMode: TypeAlias = Literal["single", "all"]
 _DOCUMENT_MODES: tuple[str, ...] = get_args(_DocumentMode)
 _SELECTOR_OPTIONS: frozenset[_OptionName] = frozenset(("json_pointer", "json_path"))
 

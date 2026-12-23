@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Protocol
+from typing import BinaryIO, Protocol, TypeAlias
 from urllib.parse import urlsplit
 
 from ._paths import resolve_include_file
@@ -69,7 +69,7 @@ class MemoryRoot:
 
 
 #: One configured root, either a filesystem directory or a virtual namespace.
-IncludeRoot = FileRoot | MemoryRoot
+IncludeRoot: TypeAlias = FileRoot | MemoryRoot
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +100,7 @@ class MemorySource:
 
 
 #: The identity of a filesystem or in-memory included document.
-IncludeSource = FileSource | MemorySource
+IncludeSource: TypeAlias = FileSource | MemorySource
 
 
 @dataclass(frozen=True, slots=True)

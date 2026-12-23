@@ -10,12 +10,12 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from scripts import repository_root
 
 PYTHON_PATHS = ("src", "examples", "scripts", "tests")
-Mode = Literal["all", "python", "tests", "quality"]
+_Mode: TypeAlias = Literal["all", "python", "tests", "quality"]
 
 
 def _rumdl_command() -> str:
@@ -37,7 +37,7 @@ def _commands(
     python: str,
     rumdl: str,
     *,
-    mode: Mode,
+    mode: _Mode,
     fix: bool,
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """Return the ordered CI commands selected for this run."""
@@ -133,7 +133,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.fix and args.tests_only:
         parser.error("--fix cannot be combined with --tests-only")
 
-    mode: Mode
+    mode: _Mode
     if args.tests_only:
         mode = "tests"
     elif args.python_only:

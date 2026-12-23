@@ -3,11 +3,11 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from typing import Literal, get_args
+from typing import Literal, TypeAlias, get_args
 
 from .resolver import validate_include_name
 
-WriterPathMode = Literal["preserve", "relative", "absolute"]
+WriterPathMode: TypeAlias = Literal["preserve", "relative", "absolute"]
 
 
 def validate_writer_path(name: object) -> str:

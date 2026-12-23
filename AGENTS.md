@@ -6,10 +6,13 @@ Apply these rules to implementation and review. Check the full affected public c
 
 - Preserve supported imports, signatures, type guarantees, exceptions, validation and serialized forms.
   Call out breaking changes explicitly. Document and justify any policy exception.
-- Keep package metadata, Ruff, strict Pyright and the test matrix aligned. This release line supports Python 3.10.
-  Raising the minimum to 3.12 would drop supported consumers. Until then use compatible aliases and generics
-  because 3.10 and 3.11 cannot parse native type statements or type parameters. Use the compatibility module
-  for defaulted type parameters on interpreters before 3.13.
+- Python 3.10 is the project minimum. Keep package metadata, Ruff, strict Pyright and the CI matrix aligned.
+  Do not raise the minimum to satisfy a style rule. Test changes on 3.10 and the newer supported interpreters.
+- Use built-in generics, union syntax with `|`, explicit `typing.TypeAlias` declarations and `TypeVar` with
+  `Generic` for generic classes. Use `_compat.TypeVar` when a type parameter has a default.
+  Use only syntax supported by the minimum interpreter, including in tests, examples and scripts.
+- Name aliases in PascalCase and prefix module-private aliases with an underscore. Export supported aliases through
+  `__all__`. Use concrete types for construction, inheritance and runtime checks.
 
 ## Public contracts
 

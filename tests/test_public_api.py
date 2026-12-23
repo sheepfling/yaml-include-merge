@@ -35,6 +35,9 @@ def test_public_module_exports(source: Path) -> None:
     assert len(declaration.targets) == 1 and isinstance(declaration.targets[0], ast.Name)
     assert declaration.targets[0].id == "__all__"
     assert ast.literal_eval(declaration.value) == exports
+    for name, annotation in get_type_hints(module).items():
+        if annotation is typing.TypeAlias and not name.startswith("_"):
+            assert name in exports
     for node in tree.body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
             assert node.name in exports
