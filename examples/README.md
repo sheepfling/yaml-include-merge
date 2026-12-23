@@ -7,6 +7,9 @@ combines defaults, local overrides, deletion and list insertion.
 Run any script below with `python examples/<filename>`. Each prints its result.
 The writing examples use temporary directories and clean up after themselves.
 
+For a first run without fixtures, try `python examples/write_manifest.py`. It creates both
+files, prints the generated YAML and shows the resolved host and port.
+
 ## Write and move configurations
 
 | Task                 | Script                                   | What to look for                                                           |
@@ -21,14 +24,15 @@ See [Python manifests and streams](../docs/manifests.md) for writer options and 
 
 ## Load and select data
 
-| Task                     | Script                                       | What to look for                                                  |
-| ------------------------ | -------------------------------------------- | ----------------------------------------------------------------- |
-| Compare merge operations | [load_config.py](load_config.py)             | Local overrides, merge precedence, list spreads and replacement   |
-| Select values from files | [include_selection.py](include_selection.py) | JSON Pointer, JSONPath, globs, YAML streams, line and byte ranges |
-| Combine JSON and TOML    | [include_formats.py](include_formats.py)     | A mapping, a list spread and a native date-time                   |
-| Read records             | [include_records.py](include_records.py)     | JSON Lines and NDJSON as lists                                    |
-| Read a CSV table         | [include_csv.py](include_csv.py)             | Quoted commas and embedded newlines preserved in string cells     |
-| Include other formats    | [include_non_yaml.py](include_non_yaml.py)   | INI, dotenv, literal text, raw bytes and a custom suffix          |
+| Task                     | Script                                       | What to look for                                                   |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------ |
+| Compare merge operations | [load_config.py](load_config.py)             | Local overrides, merge precedence, list spreads and replacement    |
+| Select values from files | [include_selection.py](include_selection.py) | JSON Pointer, JSONPath, globs, YAML streams, line and byte ranges  |
+| Combine JSON and TOML    | [include_formats.py](include_formats.py)     | A mapping, a list spread and a native date-time                    |
+| Select text lines        | [select_lines.py](select_lines.py)           | One-based inclusive bounds and an immutable limit profile (0.1.3+) |
+| Read records             | [include_records.py](include_records.py)     | JSON Lines and NDJSON as lists                                     |
+| Read a CSV table         | [include_csv.py](include_csv.py)             | Quoted commas and embedded newlines preserved in string cells      |
+| Include other formats    | [include_non_yaml.py](include_non_yaml.py)   | INI, dotenv, literal text, raw bytes and a custom suffix           |
 
 Compare the [selection manifest](include_selection/main.yaml) with its
 [expected values](../docs/examples.md#select-values-with-object-options).

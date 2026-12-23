@@ -123,4 +123,5 @@ check-case = true
 
 [tool.mdrepo.orphans]
 enabled = true
-roots = ["README.md"]
+# The PyPI README uses absolute GitHub links. The guides use checkout-relative links.
+roots = ["README.md", "docs/README.md"]

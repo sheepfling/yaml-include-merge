@@ -1,21 +1,38 @@
 # yaml-compose
 
-[Language specification](docs/sdc/README.md) · [Conformance cases](docs/sdc/conformance.md)
+[Language specification](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/sdc/README.md) · [Conformance cases](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/sdc/conformance.md)
 
-yaml-compose combines YAML documents using includes, mapping overlays and list insertion.
+Combine YAML files, override nested settings and select data from other files.
+The Python package can also write these references and bundle their dependencies.
 
 ## Python implementation
 
-Use Python 3.10 or later. Install the release from PyPI with
+Install `yaml-compose` on Python 3.10 or later. Import it as `yaml_compose`.
 
 ```shell
-python -m pip install "yaml-compose>=0.1.2"
+python -m pip install yaml-compose
 ```
 
-For a source checkout, run `python -m pip install .` from the repository root.
-See the [changelog](CHANGELOG.md) for changes since [0.1.1](https://pypi.org/project/yaml-compose/0.1.1/).
+### Try it from Python
 
-Create a base configuration:
+Run this in an empty directory. It writes two files and prints the merged settings.
+
+```python
+from yaml_compose import DeepMerge, Include, dump, load_yaml_file
+
+dump({"service": {"host": "localhost", "port": 8080}}, "base.yaml")
+dump({DeepMerge(): Include("base.yaml"), "service": {"port": 443}}, "production.yaml")
+
+print(load_yaml_file("production.yaml"))
+# {'service': {'host': 'localhost', 'port': 443}}
+```
+
+`Include` writes a reference. Each load reads the current base file. To save a standalone
+snapshot, pass the resolved value to `dump` instead.
+
+### Start with handwritten YAML
+
+Save these three files together. Includes resolve relative to the file containing them.
 
 ```yaml
 # base.yaml
@@ -24,51 +41,88 @@ service:
   port: 8080
   labels: [internal]
   token: development-token
-
-logging:
-  level: info
+steps: [legacy]
 ```
 
-Then compose it with environment-specific values:
+```yaml
+# extra_steps.yaml
+- lint
+- test
+```
 
 ```yaml
 # production.yaml
 %LOADER YamlCompose
 ---
-<<<: !include base.yaml
-
+<<<: !include ./base.yaml
 service:
   host: api.example.test
-  labels: [production, metrics]
+  labels: [production]
   token: !delete
+steps:
+  - prepare
+  - !spread [!include ./extra_steps.yaml]
+  - deploy
 ```
 
-Load it with the usual Python call:
+Run this from the same directory. The port survives the override, the token disappears
+and `!spread` inserts two steps into the list.
 
 ```python
 from yaml_compose import load_yaml_file
 
 config = load_yaml_file("production.yaml")
+assert isinstance(config, dict)
+print(config["service"])
+# {'host': 'api.example.test', 'port': 8080, 'labels': ['production']}
+print(config["steps"])
+# ['prepare', 'lint', 'test', 'deploy']
 ```
 
-The included port and logging settings are retained, local values override the base, and
-`token` is removed. The `%LOADER YamlCompose` header opts this file into composition;
-ordinary YAML files can still be loaded as ordinary YAML.
+Keep the `%LOADER YamlCompose` and `---` lines together at the top of a handwritten manifest.
+For a file you cannot edit, pass `loader_tag=COMPOSE_LOADER_TAG` from `yaml_compose` to `load_yaml_file`.
+
+## Select from a YAML stream
+
+This example creates its own inputs. Use `load_yaml_file_all` to read every document
+directly. Inside an include, `documents="all"` gives the selector a list of documents.
+
+```python
+from yaml_compose import Include, dump, dump_all, load_yaml_file, load_yaml_file_all
+
+dump_all([{"event": "started"}, {"event": "finished"}], "events.yaml")
+print(load_yaml_file_all("events.yaml"))
+# [{'event': 'started'}, {'event': 'finished'}]
+
+summary = {
+    "last": Include("events.yaml", documents="all", json_pointer="/1/event"),
+    "names": Include("events.yaml", documents="all", json_path="$[*].event"),
+}
+dump(summary, "summary.yaml")
+print(load_yaml_file("summary.yaml"))
+# {'last': 'finished', 'names': ['started', 'finished']}
+```
+
+JSON Pointer selects one value by location. JSONPath returns a list, even for one
+match or no matches. Use trusted queries because JSONPath runs in-process without a timeout.
 
 ## Copy a configuration and its dependencies
+
+Use either production example above. Choose fresh destinations.
 
 **Check contents before sharing.** Bundles contain entire sources, including secrets
 that selectors or `!delete` leave out of the resolved data.
 
 ```python
-from yaml_compose import bundle
+from yaml_compose import bundle, load_yaml_file
 
 entry = bundle("production.yaml", "dist/site")
 archive = bundle("production.yaml", "dist/site.zip")
+assert load_yaml_file(entry) == load_yaml_file("production.yaml")
 ```
 
-Use a new destination. Open `main.yaml` in the folder or extracted ZIP.
-See [portable copies](docs/manifests.md#portable-copies) for options and verification.
+`entry` points to the folder’s `main.yaml`. Extract `archive` and open its `main.yaml` the same way.
+See [portable copies](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/manifests.md#portable-copies) for options and verification.
 
 ## How composition works
 
@@ -87,56 +141,35 @@ application-specific tag syntax, but it does not define these tags or the `<<<` 
 package-specific header uses YAML directive syntax; other YAML tools do not apply these
 composition rules.
 
-See [worked examples](docs/examples.md) for merge precedence, nested includes, spreads,
-replacement, deletion, and list behavior. The [design notes](docs/design-notes.md) explain
+See [worked examples](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/examples.md) for merge precedence, nested includes, spreads,
+replacement, deletion, and list behavior. The [design notes](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/design-notes.md) explain
 how the composition rules relate to YAML and PyYAML.
-
-## Select and write
-
-```yaml
-service: !include {path: settings.json, json_pointer: /service}
-names: !include {path: catalog.json, json_path: '$.items[*].name'}
-events: !include {path: events.yaml, documents: all}
-profiles: !include {sources: [base.yaml, {glob: 'profiles/*.yaml'}]}
-```
-
-JSON Pointer selects one value. JSONPath returns a list and runs in-process without
-a timeout. Use trusted queries.
-
-| Python task                             | Entry point                                              |
-| --------------------------------------- | -------------------------------------------------------- |
-| Read or write one document              | `load_yaml_file(path)` · `dump(value, path)`             |
-| Read or write a stream                  | `load_yaml_file_all(path)` · `dump_all(documents, path)` |
-| Keep an include in the output           | `dump({"base": Include("base.yaml")}, path)`             |
-| Force composition for a headerless file | `load_yaml_file(path, loader_tag=COMPOSE_LOADER_TAG)`    |
-
-Loading resolves references. Use [manifest markers](docs/manifests.md) to write them.
 
 ## Explore
 
-- The [examples index](examples/README.md) lists runnable examples and expected results;
-  [tests/test_examples.py](tests/test_examples.py) verifies those results.
-- [Selectors, CSV tables, text lines and raw bytes](docs/formats.md#include-options-and-selection)
-- [JSONPath filters and limits](docs/jsonpath.md)
-- [Writing manifests, rebasing paths and reading streams](docs/manifests.md)
-- [Included formats and custom adapters](docs/formats.md)
-- [Worked loading examples](docs/examples.md)
-- [Composition design notes](docs/design-notes.md)
+See the [documentation index](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/README.md)
+and [examples index](https://github.com/sheepfling/yaml-include-merge/blob/main/examples/README.md).
+From a source checkout, run `python -m pip install .` and try any of these commands.
+
+| Command                            | Result                                                |
+| ---------------------------------- | ----------------------------------------------------- |
+| `python examples/load_config.py`   | Compare shallow and deep merges.                      |
+| `python examples/select_lines.py`  | Select two text lines with a per-load limit (0.1.3+). |
+| `python examples/writer_paths.py`  | Compare preserved, relative and absolute paths.       |
+| `python examples/handle_errors.py` | Trace a failed include to its source.                 |
 
 ## Development
 
-Follow the [Python engineering policy](AGENTS.md). Install the development tools and run the repository checks.
+Follow the [Python engineering policy](https://github.com/sheepfling/yaml-include-merge/blob/main/AGENTS.md). Install the development tools and run the repository checks.
+The [example tests](https://github.com/sheepfling/yaml-include-merge/blob/main/tests/test_examples.py) check the documented results.
 
 ```shell
 python -m pip install -e ".[dev]"
 python -m scripts.ci
 ```
 
-The package supports Python 3.10 and later. The [examples tests](tests/test_examples.py)
-check the documented results.
-
 ## License and release notes
 
-`yaml-compose` is distributed under the [MIT license](LICENSE). See the
-[changelog](CHANGELOG.md) for release notes and the [release guide](docs/releasing.md)
+`yaml-compose` is distributed under the [MIT license](https://github.com/sheepfling/yaml-include-merge/blob/main/LICENSE). See the
+[changelog](https://github.com/sheepfling/yaml-include-merge/blob/main/CHANGELOG.md) for release notes and the [release guide](https://github.com/sheepfling/yaml-include-merge/blob/main/docs/releasing.md)
 for the publishing process.
