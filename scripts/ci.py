@@ -11,18 +11,17 @@ import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypeAlias
+from typing import Final, Literal, TypeAlias
 
 from scripts import repository_root
 
-PYTHON_PATHS = ("src", "examples", "scripts", "tests")
+_PYTHON_PATHS: Final[tuple[str, ...]] = ("src", "examples", "scripts", "tests")
 _Mode: TypeAlias = Literal["all", "python", "tests", "quality"]
 
 
-def _rumdl_command() -> str:
+def _rumdl_command(command_path: str) -> str:
     """Find rumdl in the active Python environment, including Windows Scripts."""
-    environment_path = os.pathsep.join((str(Path(sys.executable).parent), os.environ.get("PATH", "")))
-    executable = shutil.which("rumdl", path=environment_path)
+    executable = shutil.which("rumdl", path=command_path)
     if executable is not None:
         return executable
     for name in ("rumdl.exe", "rumdl"):
@@ -49,9 +48,9 @@ def _commands(
 ) -> list[_Check]:
     """Return the ordered CI commands selected for this run."""
     python_checks = [
-        _Check(name="compile", command=(python, "-m", "compileall", "-q", *PYTHON_PATHS)),
-        _Check(name="Ruff lint", command=(python, "-m", "ruff", "check", *PYTHON_PATHS)),
-        _Check(name="Ruff format check", command=(python, "-m", "ruff", "format", "--check", *PYTHON_PATHS)),
+        _Check(name="compile", command=(python, "-m", "compileall", "-q", *_PYTHON_PATHS)),
+        _Check(name="Ruff lint", command=(python, "-m", "ruff", "check", *_PYTHON_PATHS)),
+        _Check(name="Ruff format check", command=(python, "-m", "ruff", "format", "--check", *_PYTHON_PATHS)),
         _Check(name="Pyright", command=(python, "-m", "scripts.check_pyright")),
     ]
     tests = [
@@ -79,8 +78,8 @@ def _commands(
     ]
     fixes: list[_Check] = (
         [
-            _Check(name="Ruff fixes", command=(python, "-m", "ruff", "check", "--fix", *PYTHON_PATHS)),
-            _Check(name="Ruff format", command=(python, "-m", "ruff", "format", *PYTHON_PATHS)),
+            _Check(name="Ruff fixes", command=(python, "-m", "ruff", "check", "--fix", *_PYTHON_PATHS)),
+            _Check(name="Ruff format", command=(python, "-m", "ruff", "format", *_PYTHON_PATHS)),
         ]
         if fix
         else []
@@ -150,9 +149,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         mode = "all"
     python = sys.executable
-    command_path = os.pathsep.join((str(Path(python).parent), os.environ.get("PATH", "")))
+    environment = os.environ.copy()
+    command_path = os.pathsep.join((str(Path(python).parent), environment.get("PATH", "")))
     try:
-        rumdl = _rumdl_command() if mode in ("all", "quality") else "rumdl"
+        rumdl = _rumdl_command(command_path) if mode in ("all", "quality") else "rumdl"
     except FileNotFoundError as error:
         print(error, file=sys.stderr)
         return 1
@@ -164,7 +164,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     build_root.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="run-", dir=build_root) as temporary:
-        environment = os.environ.copy()
         environment.update(
             {
                 "PATH": command_path,

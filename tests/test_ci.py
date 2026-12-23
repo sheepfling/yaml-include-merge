@@ -60,7 +60,8 @@ def test_coordinator_modes_run_full_suites_with_the_active_interpreter(
     monkeypatch.setattr(sys, "argv", ["ci"])
     commands: list[tuple[str, ...]] = []
 
-    def find_rumdl() -> str:
+    def find_rumdl(command_path: str) -> str:
+        assert command_path.startswith(str(Path(sys.executable).parent))
         assert has_repository_checks, "Python-only runs must not require Markdown tooling"
         return "rumdl"
 

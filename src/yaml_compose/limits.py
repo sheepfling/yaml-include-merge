@@ -10,6 +10,7 @@ change an existing loader.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
+from typing import Final
 
 from ._compat import Self
 from ._unset import UNSET, UnsetType
@@ -27,12 +28,6 @@ __all__ = (
 def _resolve_limit(value: int | UnsetType | None, default: int | None) -> int | None:
     """Resolve an omitted override; the resulting profile validates its fields."""
     return default if isinstance(value, UnsetType) else value
-
-
-_DEFAULT_MAX_INCLUDE_DEPTH = 32
-_DEFAULT_MAX_INCLUDE_FILES = 1024
-_DEFAULT_MAX_FILE_BYTES = 8_388_608
-_DEFAULT_MAX_TOTAL_INCLUDE_BYTES = 67_108_864
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,10 +58,10 @@ class IncludeLimits:
 
     """
 
-    max_include_depth: int | None = _DEFAULT_MAX_INCLUDE_DEPTH
-    max_include_files: int | None = _DEFAULT_MAX_INCLUDE_FILES
-    max_file_bytes: int | None = _DEFAULT_MAX_FILE_BYTES
-    max_total_include_bytes: int | None = _DEFAULT_MAX_TOTAL_INCLUDE_BYTES
+    max_include_depth: int | None = 32
+    max_include_files: int | None = 1024
+    max_file_bytes: int | None = 8_388_608
+    max_total_include_bytes: int | None = 67_108_864
     max_glob_steps: int | None = 100_000
 
     @classmethod
@@ -93,8 +88,9 @@ class IncludeLimits:
                 raise ValueError("include limits must be non-negative integers or None")
 
 
-DEFAULT_INCLUDE_LIMITS: IncludeLimits = IncludeLimits()
-_configured_default_limits = DEFAULT_INCLUDE_LIMITS
+DEFAULT_INCLUDE_LIMITS: Final[IncludeLimits] = IncludeLimits()
+# The public setter replaces this reference for future loads. Existing loaders keep their snapshot.
+_configured_default_limits: IncludeLimits = DEFAULT_INCLUDE_LIMITS
 
 
 def get_default_include_limits() -> IncludeLimits:

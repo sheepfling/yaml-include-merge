@@ -83,7 +83,7 @@ class JsonPathLimits:
                 raise ValueError(f"JSONPath {field.name} must be a positive integer")
 
 
-DEFAULT_JSONPATH_LIMITS: JsonPathLimits = JsonPathLimits()
+DEFAULT_JSONPATH_LIMITS: Final[JsonPathLimits] = JsonPathLimits()
 
 
 @dataclass(slots=True, kw_only=True)

@@ -14,7 +14,7 @@ from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
-from typing import Generic, TextIO, cast, overload
+from typing import Final, Generic, TextIO, cast, overload
 
 import yaml
 from yaml import MappingNode, Node, SafeLoader, ScalarNode, SequenceNode
@@ -101,7 +101,7 @@ __all__ = (
     "load_yaml_file_all",
 )
 
-_directive_regex = re.compile(r"^%(?P<directive>[^ \t]+)(?:[ \t]+(?P<value>.*))?$")
+_DIRECTIVE_REGEX: Final[re.Pattern[str]] = re.compile(r"^%(?P<directive>[^ \t]+)(?:[ \t]+(?P<value>.*))?$")
 _LoaderValue_co = TypeVar("_LoaderValue_co", covariant=True, bound=object, default=YamlType)
 
 
@@ -181,7 +181,7 @@ def _header_directives(text: str) -> _HeaderDirectives:
         if re.fullmatch(r"---(?:[ \t].*)?", content.strip()):
             document_started = True
             break
-        match = _directive_regex.match(content)
+        match = _DIRECTIVE_REGEX.match(content)
         if match is not None:
             directives.append(
                 YamlDirective(

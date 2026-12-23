@@ -14,7 +14,7 @@ IncludeSearch: TypeAlias = Literal["local-first", "search-first", "local-only", 
 Absolute paths and explicit ``./`` or ``../`` paths bypass this policy.
 """
 
-_INCLUDE_SEARCH_CHOICES: tuple[str, ...] = get_args(IncludeSearch)
+_INCLUDE_SEARCH_CHOICES: Final[tuple[str, ...]] = get_args(IncludeSearch)
 DEFAULT_INCLUDE_SEARCH: Final[IncludeSearch] = "local-first"
 
 _TPath = TypeVar("_TPath", bound=PurePath)

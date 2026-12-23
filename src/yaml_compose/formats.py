@@ -46,9 +46,9 @@ __all__ = (
     "UnknownFormatError",
 )
 
-_FORMAT_ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
+_FORMAT_ID: Final[re.Pattern[str]] = re.compile(r"[a-z][a-z0-9_-]*\Z")
 FormatCapability: TypeAlias = Literal["document", "records", "table"]
-_FORMAT_CAPABILITIES: tuple[str, ...] = get_args(FormatCapability)
+_FORMAT_CAPABILITIES: Final[tuple[str, ...]] = get_args(FormatCapability)
 _YAML_FORMAT_ID: Final[str] = "yaml"
 
 
@@ -438,7 +438,7 @@ class IniAdapter:
         return result
 
 
-_DOTENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_DOTENV_KEY: Final[re.Pattern[str]] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

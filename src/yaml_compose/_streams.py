@@ -1,8 +1,8 @@
 """Read resolver-owned binary streams with optional byte bounds."""
 
-from typing import BinaryIO, cast
+from typing import BinaryIO, Final, cast
 
-_DEFAULT_MAX_CHUNK_SIZE = 65_536
+_DEFAULT_MAX_CHUNK_SIZE: Final[int] = 65_536
 
 
 def _read_binary_chunk(stream: BinaryIO, size: int) -> bytes | None:

@@ -20,7 +20,10 @@ def test_release_cli_accepts_process_or_explicit_arguments(
     monkeypatch.setattr(sys, "argv", ["release", *arguments] if process_arguments else ["unrelated"])
     outputs: list[Path] = []
 
-    def build(*, output: Path) -> tuple[Path, ...]:
+    monkeypatch.setenv("RELEASE_TAG", "v1.2.3")
+
+    def build(*, output: Path, tag: str | None) -> tuple[Path, ...]:
+        assert tag == "v1.2.3"
         outputs.append(output)
         return ()
 
@@ -29,16 +32,26 @@ def test_release_cli_accepts_process_or_explicit_arguments(
     assert outputs == [test_path]
 
 
+def test_release_cli_requires_tag_before_build(
+    monkeypatch: pytest.MonkeyPatch, test_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("RELEASE_TAG", raising=False)
+    monkeypatch.setenv("UNRELATED_TOKEN", "private-value")
+    output = test_path / "dist"
+    assert release.main(["build", "--output", str(output)]) == 1
+    error = capsys.readouterr().err
+    assert "RELEASE_TAG is required" in error
+    assert "private-value" not in error
+    assert not output.exists()
+
+
 def test_release_tag_must_match_the_installed_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(release, "project_version", lambda: "1.2.3")
-    monkeypatch.delenv("RELEASE_TAG", raising=False)
     with pytest.raises(release.ReleaseError, match="RELEASE_TAG is required"):
-        release.verify_tag()
+        release.verify_tag(None)
     with pytest.raises(release.ReleaseError, match="does not match"):
         release.verify_tag("v2.0.0")
     release.verify_tag("v1.2.3")
-    monkeypatch.setenv("RELEASE_TAG", "v1.2.3")
-    release.verify_tag()
 
 
 def test_release_build_removes_stale_artifacts_and_validates_only_the_new_pair(

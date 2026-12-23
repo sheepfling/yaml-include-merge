@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
 from yaml_compose import FormatRegistry, IniAdapter, load_yaml_file
 
-_EXAMPLES = Path(__file__).parent
+_EXAMPLES: Final[Path] = Path(__file__).parent
 
 
 def load_example() -> object:

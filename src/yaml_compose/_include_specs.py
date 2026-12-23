@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from io import BytesIO, StringIO, TextIOWrapper
 from itertools import islice
-from typing import Literal, TypeAlias, get_args
+from typing import Final, Literal, TypeAlias, get_args
 
 from yaml import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.constructor import SafeConstructor
@@ -38,8 +38,8 @@ _OptionName: TypeAlias = Literal[
     "length",
 ]
 DocumentMode: TypeAlias = Literal["single", "all"]
-_DOCUMENT_MODES: tuple[str, ...] = get_args(DocumentMode)
-_SELECTOR_OPTIONS: frozenset[_OptionName] = frozenset(("json_pointer", "json_path"))
+_DOCUMENT_MODES: Final[tuple[str, ...]] = get_args(DocumentMode)
+_SELECTOR_OPTIONS: Final[frozenset[_OptionName]] = frozenset(("json_pointer", "json_path"))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
