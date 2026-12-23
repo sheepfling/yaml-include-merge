@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 from io import StringIO
 
@@ -23,11 +22,6 @@ def _load_stream(content: str, query: str, *, many: bool, recursive: bool = True
         include_resolver=MemoryIncludeResolver(root, {"bundle.yaml": content}),
         recursive_dispatch=recursive,
     )
-
-
-def _require_engine() -> None:
-    importlib.import_module("jsonpath")
-    importlib.import_module("regex")
 
 
 @pytest.mark.parametrize("many", [False, True])
@@ -79,12 +73,10 @@ def test_jsonpath_receives_one_complete_stream_list(
 def test_real_jsonpath_slices_document_list_not_document_values(
     content: str, query: str, selected: list[object], many: bool
 ) -> None:
-    _require_engine()
     assert _load_stream(content, query, many=many) == ([selected] if many else selected)
 
 
 def test_real_jsonpath_slices_each_file_stream_without_slicing_file_collection() -> None:
-    _require_engine()
     root = MemoryRoot("stream-files")
     assert load_yaml_compose(
         StringIO("!include {sources: [a.yaml, b.yaml, empty.yaml], documents: all, json_path: '$[1:]'}"),
@@ -109,7 +101,6 @@ def test_real_jsonpath_slices_each_file_stream_without_slicing_file_collection()
     ],
 )
 def test_real_jsonpath_can_select_explicitly_from_outer_file_collection(query: str, selected: list[object]) -> None:
-    _require_engine()
     root = MemoryRoot("outer-selection")
     assert (
         load_yaml_compose(

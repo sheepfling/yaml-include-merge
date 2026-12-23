@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields, replace
 
+from ._compat import Self
 from ._unset import UNSET, UnsetType
 
 __all__ = (
@@ -68,7 +69,7 @@ class IncludeLimits:
     max_glob_steps: int | None = 100_000
 
     @classmethod
-    def generous(cls) -> IncludeLimits:
+    def generous(cls) -> Self:
         """Return finite enlarged budgets for trusted, larger configurations.
 
         Defaults and process-wide settings are unchanged. The profile allows

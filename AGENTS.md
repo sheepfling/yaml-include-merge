@@ -14,6 +14,19 @@ Apply these rules to implementation and review. Check the full affected public c
 - Name aliases in PascalCase and prefix module-private aliases with an underscore. Export supported aliases through
   `__all__`. Use concrete types for construction, inheritance and runtime checks.
 
+## Architecture and imports
+
+- Keep the first-party dependency graph acyclic. Shared contracts must be independent of their consumers.
+  Fix cycles by moving responsibilities or inverting dependencies.
+- Use eager module-level imports. Document concrete exceptions to `PLC0415`. Keep conditional dependency
+  selection at integration boundaries and report missing required dependencies. Reserve dynamic imports
+  for runtime-selected modules. Never hide cycles behind local imports, deferred annotations or typing guards.
+- Prefer runtime imports and check that annotations resolve. Review any `TYPE_CHECKING` guard individually.
+  Avoid blanket `TC` fixes. For justified lazy loading use a sorted static `__lazy_modules__` list after future
+  imports and before ordinary imports. Test both eager and deferred behavior.
+- Use `Self` from `_compat` for methods that preserve the receiver type. Derive literal choices with
+  `get_args(Alias)` on this Python baseline. Runtime introspection alone does not validate input.
+
 ## Public contracts
 
 - Put a static, explicit, alphabetized `__all__` immediately after imports in public modules and API initializers.
@@ -34,6 +47,16 @@ Apply these rules to implementation and review. Check the full affected public c
   validated defaults and explicit requiredness. For controlled schemas prefer forbidden extras.
 - Preserve structured diagnostics and chained causes. Keep diagnostic data stable and standard exception behavior intact.
 - Prefer straightforward native code. Avoid redundant wrappers, aliases, validation and boilerplate.
+
+## Records and serialization
+
+- Use named fields for distinct values, including return values and nested records. Prefer keyword-only
+  dataclasses with named construction. Keep positional representations for public interoperability,
+  external protocols and mathematical pairs. Preserve the positional contract of `IncludeRouteFrame`.
+- Use `TypedDict` for dictionary contracts at boundaries and express key presence separately from nullability.
+  Prefer explicit parameters for owned signatures. Reserve open mappings for dynamic keys.
+- Preserve domain types until serialization. Access known fields directly. Reserve reflection for generic
+  operations. Give collection inputs the weakest interface that supports the required operations.
 
 ## Value semantics and copying
 

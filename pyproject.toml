@@ -40,7 +40,7 @@ Changelog = "https://github.com/sheepfling/yaml-include-merge/blob/main/CHANGELO
 [project.optional-dependencies]
 json5 = ["json5>=0.17.3,<0.18"]
 test = ["pytest>=8.3", "pytest-cov>=6.0", "json5>=0.17.3,<0.18"]
-lint = ["pyright>=1.1.414", "ruff>=0.9", "typing_extensions>=4.16"]
+lint = ["pyright>=1.1.414", "ruff>=0.12.0", "typing_extensions>=4.16"]
 dev = [
     "build>=1.2",
     "json5>=0.17.3,<0.18",
@@ -49,7 +49,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=8.3",
     "pytest-cov>=6.0",
-    "ruff>=0.9",
+    "ruff>=0.12.0",
     "rumdl>=0.2.49,<0.3",
     "setuptools-scm>=9.2",
     "twine>=6.1",
@@ -84,7 +84,7 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = [
-    "ANN", "B", "D", "E", "F", "FIX", "I", "RUF", "SIM", "UP",
+    "ANN", "B", "D", "E", "F", "FIX", "I", "PLC0415", "RUF", "SIM", "UP",
 ]
 
 [tool.ruff.lint.pydocstyle]

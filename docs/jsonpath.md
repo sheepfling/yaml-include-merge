@@ -64,8 +64,8 @@ and include that completed document with its own selector.
 implicit mapping merge: `<<<: !include {path: data.json, json_path: '$'}` is an error
 even with exactly one mapping match.
 Use JSON Pointer when one known mapping is needed for a merge. Invalid query syntax, wrong
-source types, missing dependencies, and exhausted limits are errors, never partial results.
-Errors identify the query and YAML mark and preserve a directly included source's include route.
+source types and exhausted limits are errors. Missing required dependencies fail at package import.
+Selection errors identify the query and YAML mark and preserve a directly included source's include route.
 
 ## Input domain
 

@@ -11,6 +11,8 @@
 
 ### Other changes
 
+- Required parsers load when importing `yaml_compose`. JSON5 remains optional.
+  Selecting JSON5 without its extra reports the error at the include site.
 - Construct `IncludeLoader` with `budget=IncludeLimits(...)` or omit it to use the active defaults.
   Nested includes share counters for each load. The `budget` property returns the immutable profile.
 - Remove the unused private `_budget` keyword from `load_yaml_dispatch`. Use `include_limits`

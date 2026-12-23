@@ -14,7 +14,7 @@ from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
-from typing import Generic, NamedTuple, TextIO, cast, overload
+from typing import Generic, TextIO, cast, overload
 
 import yaml
 from yaml import MappingNode, Node, SafeLoader, ScalarNode, SequenceNode
@@ -113,22 +113,28 @@ class YamlDirective:
     value: str
 
 
-class _HeaderDirectives(NamedTuple):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _HeaderDirectives:
     directives: list[YamlDirective]
     line_numbers: list[int]
 
 
-class _StrippedLoaderDirective(NamedTuple):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _StrippedLoaderDirective:
     text: str
     loader_tag: str | None
 
 
-class _StreamIdentity(NamedTuple):
-    path: Path | None
-    display_name: str
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ResolvedSource:
+    resolved: ResolvedInclude
+    source: IncludeSource
+    label: str
+    frame: IncludeRouteFrame
+    spec: IncludeSpec
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, kw_only=True)
 class _IncludeBudget:
     """Per-load counters shared only by the documents and nested reads of one load."""
 
@@ -159,16 +165,15 @@ def _read_text_input(stream: TextIO) -> object:
     return stream.read()
 
 
-def _stream_identity(stream: TextIO) -> _StreamIdentity:
-    """Read a stream name once as a normalized file path or a display label."""
+def _stream_path(stream: TextIO) -> Path | None:
+    """Resolve a file-backed stream name once, ignoring synthetic labels."""
     name = getattr(stream, "name", None)
     if not isinstance(name, (str, os.PathLike)):
-        return _StreamIdentity(None, "<yaml stream>")
+        return None
     value = cast(str | bytes, os.fspath(name))
     if not isinstance(value, str) or (value and value.startswith("<") and value.endswith(">")):
-        return _StreamIdentity(None, "<yaml stream>")
-    path = Path(value).resolve(strict=True)
-    return _StreamIdentity(path, str(path))
+        return None
+    return Path(value).resolve(strict=True)
 
 
 def _source_ref(
@@ -212,21 +217,21 @@ def _header_directives(text: str) -> _HeaderDirectives:
         raise YamlIncludeError(f"%{LOADER_DIRECTIVE} directives must be followed by a YAML document marker (---)")
     if len(directive_lines) > 1:
         raise YamlIncludeError(f"only one %{LOADER_DIRECTIVE} directive is allowed")
-    return _HeaderDirectives(directives, directive_lines)
+    return _HeaderDirectives(directives=directives, line_numbers=directive_lines)
 
 
 def _strip_loader_directive(text: str) -> _StrippedLoaderDirective:
-    directives, directive_lines = _header_directives(text)
-    loader_tags = [item.value for item in directives if item.directive == LOADER_DIRECTIVE]
+    header = _header_directives(text)
+    loader_tags = [item.value for item in header.directives if item.directive == LOADER_DIRECTIVE]
     if not loader_tags:
-        return _StrippedLoaderDirective(text, None)
+        return _StrippedLoaderDirective(text=text, loader_tag=None)
     if loader_tags[0] != COMPOSE_LOADER_TAG:
         raise YamlIncludeError(
             f"unsupported %{LOADER_DIRECTIVE} value {loader_tags[0]!r}; expected {COMPOSE_LOADER_TAG!r}"
         )
 
     lines = text.splitlines(keepends=True)
-    line_index = directive_lines[0]
+    line_index = header.line_numbers[0]
     original = lines[line_index]
     if original.endswith("\r\n"):
         lines[line_index] = "\r\n"
@@ -236,7 +241,7 @@ def _strip_loader_directive(text: str) -> _StrippedLoaderDirective:
         lines[line_index] = "\r"
     else:
         lines[line_index] = ""
-    return _StrippedLoaderDirective("".join(lines), loader_tags[0])
+    return _StrippedLoaderDirective(text="".join(lines), loader_tag=loader_tags[0])
 
 
 def get_yaml_directives(path_or_file: str | os.PathLike[str] | TextIO) -> list[YamlDirective]:
@@ -260,8 +265,7 @@ def get_yaml_directives(path_or_file: str | os.PathLike[str] | TextIO) -> list[Y
         text = stream.read()
         if initial_pos is not None:
             stream.seek(initial_pos)
-    directives, _ = _header_directives(text)
-    return directives
+    return _header_directives(text).directives
 
 
 def _normalize_roots(
@@ -377,7 +381,7 @@ class IncludeLoader(SafeLoader):
         else:
             limits = resolve_include_limits(UNSET, UNSET, UNSET, UNSET, include_limits=budget)
             depth = len(self.load_stack) - int(self.source in self.load_stack)
-            self._budget = _IncludeBudget(limits, current_depth=depth)
+            self._budget = _IncludeBudget(limits=limits, current_depth=depth)
 
     @property
     def budget(self) -> IncludeLimits:
@@ -428,7 +432,7 @@ class IncludeLoader(SafeLoader):
             for source in spec.sources:
                 frame = self._route_frame(source.node, tag=INCLUDE_TAG)
                 route = (*self.include_route, frame)
-                resolved_sources: tuple[ResolvedInclude | None, ...]
+                resolved_sources: Iterable[ResolvedInclude | None]
                 if source.glob:
                     remaining = (
                         None
@@ -450,7 +454,7 @@ class IncludeLoader(SafeLoader):
                     for path in matches:
                         canonical = path.resolve(strict=True)
                         files.append(ResolvedInclude(FileSource(canonical), lambda path=canonical: path.open("rb")))
-                    resolved_sources = tuple(files)
+                    resolved_sources = files
                 else:
                     resolved_sources = (None,)
                 for resolved in resolved_sources:
@@ -458,7 +462,7 @@ class IncludeLoader(SafeLoader):
                         source.node,
                         tag_override=INCLUDE_TAG,
                         provided_spec=IncludeSpec(
-                            source.path,
+                            path=source.path,
                             json_pointer=spec.json_pointer,
                             json_path=spec.json_path,
                             all_documents=spec.all_documents,
@@ -659,7 +663,7 @@ class IncludeLoader(SafeLoader):
         tag: str,
         provided_spec: IncludeSpec | None = None,
         resolved_override: ResolvedInclude | None = None,
-    ) -> tuple[ResolvedInclude, IncludeSource, str, IncludeRouteFrame, IncludeSpec]:
+    ) -> _ResolvedSource:
         """Resolve and validate one include source under the current loader context."""
         frame = self._route_frame(node, tag=tag)
         route = (*self.include_route, frame)
@@ -671,7 +675,7 @@ class IncludeLoader(SafeLoader):
                     name = self.construct_scalar(node)
                     if not name:
                         raise ValueError(f"{tag} expects a non-empty path")
-                    spec = IncludeSpec(name)
+                    spec = IncludeSpec(path=name)
                 else:
                     spec = parse_include_spec(node, tag=tag)
                 name = spec.path
@@ -726,7 +730,7 @@ class IncludeLoader(SafeLoader):
                     tag=tag,
                 )
 
-            return resolved, include_source, source_label, frame, spec
+            return _ResolvedSource(resolved=resolved, source=include_source, label=source_label, frame=frame, spec=spec)
         except yaml.YAMLError as exc:
             attach_include_route(exc, route)
             raise
@@ -744,8 +748,7 @@ class IncludeLoader(SafeLoader):
     def _read_include_source(
         self,
         node: Node,
-        resolved: ResolvedInclude,
-        source_label: str,
+        target: _ResolvedSource,
         *,
         tag: str,
         collection: MappingNode | None = None,
@@ -767,12 +770,12 @@ class IncludeLoader(SafeLoader):
         )
         read_limit = min(active_byte_limits) if active_byte_limits else None
         try:
-            with resolved.open_binary() as stream:
+            with target.resolved.open_binary() as stream:
                 content = read_bounded(stream, None if read_limit is None else read_limit + 1)
             if self.budget.max_file_bytes is not None and len(content) > self.budget.max_file_bytes:
                 include_error(
                     node,
-                    f"include source {source_label} exceeds the per-file size limit "
+                    f"include source {target.label} exceeds the per-file size limit "
                     f"({self.budget.max_file_bytes} bytes)",
                     tag=tag,
                 )
@@ -787,14 +790,16 @@ class IncludeLoader(SafeLoader):
             if (
                 self._budget.capture is not None
                 and self.current_file is not None
-                and isinstance(resolved.source, FileSource)
+                and isinstance(target.resolved.source, FileSource)
             ):
-                self._budget.capture.read(self.current_file, collection or node, resolved.source.path, tag, content)
+                self._budget.capture.read(
+                    self.current_file, collection or node, target.resolved.source.path, tag, content
+                )
             return content
         except yaml.YAMLError:
             raise
         except (OSError, TypeError, ValueError) as exc:
-            include_error(node, f"cannot read include source {source_label}: {exc}", exc, tag=tag)
+            include_error(node, f"cannot read include source {target.label}: {exc}", exc, tag=tag)
 
     def _include_text(self, node: Node) -> str:
         """Include bounded, strictly decoded text with an optional physical line range."""
@@ -802,12 +807,14 @@ class IncludeLoader(SafeLoader):
         frame = self._route_frame(node, tag=INCLUDE_TEXT_TAG)
         route = (*self.include_route, frame)
         try:
-            resolved, _include_source, source_label, frame, spec = self._resolve_include_source(
+            target = self._resolve_include_source(
                 node,
                 tag=INCLUDE_TEXT_TAG,
             )
+            frame = target.frame
             route = (*self.include_route, frame)
-            content = self._read_include_source(node, resolved, source_label, tag=INCLUDE_TEXT_TAG)
+            spec = target.spec
+            content = self._read_include_source(node, target, tag=INCLUDE_TEXT_TAG)
             encoding = spec.encoding
             text = content.decode(encoding)
             if spec.lines is not None:
@@ -834,11 +841,11 @@ class IncludeLoader(SafeLoader):
         frame = self._route_frame(node, tag=INCLUDE_RAW_TAG)
         route = (*self.include_route, frame)
         try:
-            resolved, _include_source, source_label, frame, spec = self._resolve_include_source(
-                node, tag=INCLUDE_RAW_TAG
-            )
+            target = self._resolve_include_source(node, tag=INCLUDE_RAW_TAG)
+            frame = target.frame
             route = (*self.include_route, frame)
-            content = self._read_include_source(node, resolved, source_label, tag=INCLUDE_RAW_TAG)
+            spec = target.spec
+            content = self._read_include_source(node, target, tag=INCLUDE_RAW_TAG)
             end = None if spec.length is None else spec.offset + spec.length
             content = content[spec.offset : end]
             return cast(bytes, self._remember_include_result(node, content, route, spec=spec))
@@ -861,16 +868,18 @@ class IncludeLoader(SafeLoader):
         frame = self._route_frame(node, tag=tag)
         route = (*self.include_route, frame)
         try:
-            resolved, include_source, source_label, frame, spec = self._resolve_include_source(
+            target = self._resolve_include_source(
                 node,
                 tag=tag,
                 provided_spec=provided_spec,
                 resolved_override=resolved_override,
             )
+            frame = target.frame
             route = (*self.include_route, frame)
+            spec = target.spec
             all_documents = spec.all_documents
             try:
-                selection = self.format_registry.select_format(include_source, format_id=resolved.format_id)
+                selection = self.format_registry.select_format(target.source, format_id=target.resolved.format_id)
             except UnknownFormatError as exc:
                 include_error(node, str(exc), exc, tag=tag)
             descriptor = selection.descriptor
@@ -895,17 +904,17 @@ class IncludeLoader(SafeLoader):
                     tag=tag,
                 )
             if adapter is None and self.recursive_dispatch:
-                self._check_recursive_yaml_cycle(node, include_source, tag=tag)
-            content = self._read_include_source(node, resolved, source_label, tag=tag, collection=collection)
+                self._check_recursive_yaml_cycle(node, target.source, tag=tag)
+            content = self._read_include_source(node, target, tag=tag, collection=collection)
             if adapter is not None:
-                format_input = FormatInput(include_source, source_label, content)
+                format_input = FormatInput(target.source, target.label, content)
                 if descriptor.capability in ("records", "table"):
                     return self._remember_include_result(
                         node,
                         self._collect_records(
                             node,
                             descriptor.format_id,
-                            source_label,
+                            target.label,
                             cast(RecordFormatAdapter, adapter),
                             format_input,
                             tag=tag,
@@ -923,14 +932,14 @@ class IncludeLoader(SafeLoader):
                 except FormatDependencyError as exc:
                     include_error(
                         node,
-                        f"cannot parse {descriptor.format_id.upper()} include source {source_label}: {exc}",
+                        f"cannot parse {descriptor.format_id.upper()} include source {target.label}: {exc}",
                         exc,
                         tag=tag,
                     )
                 except FormatParseError as exc:
                     include_error(
                         node,
-                        f"invalid {descriptor.format_id.upper()} include source {source_label}: {exc}",
+                        f"invalid {descriptor.format_id.upper()} include source {target.label}: {exc}",
                         exc,
                         tag=tag,
                     )
@@ -939,24 +948,24 @@ class IncludeLoader(SafeLoader):
             except UnicodeDecodeError as exc:
                 include_error(
                     node,
-                    f"include source {_include_source_label(include_source)} is not UTF-8 text",
+                    f"include source {target.label} is not UTF-8 text",
                     exc,
                     tag=tag,
                 )
             if self.recursive_dispatch:
                 self._budget.current_depth += 1
                 try:
-                    included_text, _ = _strip_loader_directive(text)
+                    included_text = _strip_loader_directive(text).text
                     return self._remember_include_result(
                         node,
                         _load_composed_text(
                             included_text,
-                            source_label,
-                            include_source,
+                            target.label,
+                            target.source,
                             self.search_paths,
                             self.allowed_roots,
                             recursive_dispatch=self.recursive_dispatch,
-                            load_stack=(*self.load_stack, include_source),
+                            load_stack=(*self.load_stack, target.source),
                             budget=self._budget,
                             include_resolver=self.include_resolver,
                             yaml_loader=self.yaml_loader,
@@ -972,13 +981,13 @@ class IncludeLoader(SafeLoader):
                     )
                 finally:
                     self._budget.current_depth -= 1
-            ordinary_text, _ = _strip_loader_directive(text)
+            ordinary_text = _strip_loader_directive(text).text
             if all_documents:
                 return self._remember_include_result(
                     node,
                     list(
                         yaml.load_all(
-                            _NamedStringIO(ordinary_text, source_label),
+                            _NamedStringIO(ordinary_text, target.label),
                             Loader=cast(type[SafeLoader], ordinary_loader(self.yaml_loader)),
                         )
                     ),
@@ -988,7 +997,7 @@ class IncludeLoader(SafeLoader):
             return self._remember_include_result(
                 node,
                 yaml.load(
-                    _NamedStringIO(ordinary_text, source_label),
+                    _NamedStringIO(ordinary_text, target.label),
                     Loader=cast(type[SafeLoader], ordinary_loader(self.yaml_loader)),
                 ),
                 route,
@@ -1496,32 +1505,24 @@ def _dispatch_stream(
     )
     if source is not None and source_path is not None:
         raise ValueError("pass either source or source_path, not both")
-    fallback_source_name = "<yaml stream>"
     if source_path is not None:
         normalized_source_path = Path(source_path).resolve(strict=True)
     elif source is None:
-        stream_identity = _stream_identity(stream)
-        normalized_source_path = stream_identity.path
-        fallback_source_name = stream_identity.display_name
+        normalized_source_path = _stream_path(stream)
     else:
         normalized_source_path = None
     source_ref = _source_ref(normalized_source_path, source)
     text = _read_text_input(stream)
     if not isinstance(text, str):
         raise TypeError("YAML input streams must return text")
-    cleaned, header_tag = _strip_loader_directive(text)
+    header = _strip_loader_directive(text)
 
-    effective_tag = header_tag if loader_tag is UNSET else loader_tag
-    if isinstance(source_ref, FileSource):
-        source_name = str(source_ref.path)
-    elif source_ref is not None:
-        source_name = _include_source_label(source_ref)
-    else:
-        source_name = fallback_source_name
+    effective_tag = header.loader_tag if loader_tag is UNSET else loader_tag
+    source_name = _include_source_label(source_ref) if source_ref is not None else "<yaml stream>"
     if effective_tag != COMPOSE_LOADER_TAG:
         if effective_tag is not None:
             raise YamlIncludeError(f"unsupported loader_tag {effective_tag!r}; expected {COMPOSE_LOADER_TAG!r} or None")
-        ordinary_stream = _NamedStringIO(cleaned, source_name)
+        ordinary_stream = _NamedStringIO(header.text, source_name)
         loader = cast(type[SafeLoader], ordinary_loader(yaml_loader))
         if all_documents:
             return list(yaml.load_all(ordinary_stream, Loader=loader))
@@ -1555,11 +1556,11 @@ def _dispatch_stream(
     if source_ref is not None and source_ref not in stack:
         stack.append(source_ref)
     seeded_depth = len(stack) - int(source_ref is not None)
-    budget = _IncludeBudget(limits, current_depth=seeded_depth, capture=capture)
+    budget = _IncludeBudget(limits=limits, current_depth=seeded_depth, capture=capture)
     resolver = include_resolver or FileSystemIncludeResolver()
     formats = (format_registry if format_registry is not None else FormatRegistry()).snapshot()
     result = _load_composed_text(
-        cleaned,
+        header.text,
         source_name,
         source_ref,
         paths,
@@ -1954,7 +1955,7 @@ class YamlConfigLoader(Generic[_LoaderValue_co]):
         a source and never fall back to search paths. Allowed roots still apply
         to every resolved file. An unsupported policy raises ``ValueError``.
         ``allow_absolute_includes=False`` rejects absolute include names.
-        ``format_registry`` is copied into a read-only snapshot. Its adapters
+        The loader keeps a read-only snapshot of ``format_registry``. Its adapters
         are shared by reference and must be stateless and safe for concurrent
         calls. The default registry contains YAML, JSON-family, TOML, CSV, INI,
         and dotenv adapters. CSV is selected with ``!include-table``. The

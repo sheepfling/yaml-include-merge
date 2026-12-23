@@ -79,7 +79,7 @@ def validate_text_encoding(encoding: object) -> None:
         raise ValueError(f"encoding {encoding!r} is not a supported text encoding") from exc
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class IncludeSpec:
     """Normalized options for one literal source path and explicit selection."""
 
@@ -155,7 +155,7 @@ def validate_documents(documents: str) -> None:
         raise ValueError("documents must be 'single' or 'all'")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _JsonSelectors:
     json_pointer: str | None
     json_path: str | None
@@ -202,7 +202,7 @@ def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
     if tag == INCLUDE_RAW_TAG:
         offset = _byte_count(options["offset"], name="offset") if "offset" in options else 0
         length = _byte_count(options["length"], name="length") if "length" in options else None
-        return IncludeSpec(path, offset=offset, length=length)
+        return IncludeSpec(path=path, offset=offset, length=length)
 
     if tag == INCLUDE_TEXT_TAG:
         encoding = _string(options["encoding"], name="encoding") if "encoding" in options else "utf-8"
@@ -214,18 +214,18 @@ def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
                 start=_integer(lines["start"], name="lines.start") if "start" in lines else None,
                 end=_integer(lines["end"], name="lines.end") if "end" in lines else None,
             )
-        return IncludeSpec(path, encoding=encoding, lines=bounds)
+        return IncludeSpec(path=path, encoding=encoding, lines=bounds)
 
     selectors = _json_selectors(options)
     return IncludeSpec(
-        path,
+        path=path,
         json_pointer=selectors.json_pointer,
         json_path=selectors.json_path,
         all_documents=all_documents,
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ManySource:
     """One inert literal path or explicit filesystem pattern and its source mark."""
 
@@ -234,7 +234,7 @@ class ManySource:
     node: Node
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ManyIncludeSpec:
     """Shared selection options applied once to each completed source result."""
 
@@ -266,14 +266,14 @@ def parse_many_include_spec(node: Node) -> ManyIncludeSpec:
             if len(source) != 1:
                 raise ValueError("each source mapping must contain exactly one path or glob")
             key = next(iter(source))
-            sources.append(ManySource(_string(source[key], name=key), key == "glob", source[key]))
+            sources.append(ManySource(path=_string(source[key], name=key), glob=key == "glob", node=source[key]))
         else:
-            sources.append(ManySource(_string(entry, name="path"), False, entry))
+            sources.append(ManySource(path=_string(entry, name="path"), glob=False, node=entry))
     all_documents = _all_documents(options)
     selectors = _json_selectors(options)
     return ManyIncludeSpec(
-        tuple(sources),
-        all_documents,
+        sources=tuple(sources),
+        all_documents=all_documents,
         json_pointer=selectors.json_pointer,
         json_path=selectors.json_path,
     )

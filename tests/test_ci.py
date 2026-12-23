@@ -13,13 +13,13 @@ import pytest
 import yaml
 
 from scripts import check_pyright, ci
-from yaml_compose._compat import toml_parser_module
+from yaml_compose._compat import tomllib
 
 
 def test_hosted_matrix_covers_declared_versions_and_runs_python_checks(repo_root: Path) -> None:
     metadata = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
     versions = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', metadata)
-    config = toml_parser_module().loads(metadata)
+    config = tomllib.loads(metadata)
     # Keep a coordinated tooling upgrade from silently dropping the supported minimum.
     assert versions[0] == "3.10"
     assert config["project"]["requires-python"] == f">={versions[0]}"

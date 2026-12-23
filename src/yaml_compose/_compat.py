@@ -1,25 +1,18 @@
-"""Small Python-version compatibility helpers used by the package."""
+"""Select the supported standard-library APIs and their declared backports."""
 
-from __future__ import annotations
-
-import importlib
 import sys
-from types import ModuleType
 
-__all__ = ("TypeVar", "toml_parser_module")
+if sys.version_info >= (3, 11):
+    from typing import Self
+
+    import tomllib
+else:
+    import tomli as tomllib
+    from typing_extensions import Self
 
 if sys.version_info >= (3, 13):
     from typing import TypeVar
 else:
     from typing_extensions import TypeVar
 
-
-def toml_parser_module() -> ModuleType:
-    """Return the standard TOML parser or its Python 3.10 backport."""
-    try:
-        return importlib.import_module("tomllib")
-    except ModuleNotFoundError as exc:
-        if exc.name != "tomllib":
-            raise
-
-    return importlib.import_module("tomli")
+__all__ = ("Self", "TypeVar", "tomllib")

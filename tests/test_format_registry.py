@@ -9,6 +9,7 @@ from typing import BinaryIO, ClassVar
 
 import pytest
 import yaml
+from yaml import SafeLoader
 from yaml.constructor import ConstructorError
 
 from yaml_compose import (
@@ -26,7 +27,6 @@ from yaml_compose import (
     load_yaml_dispatch,
     load_yaml_file,
 )
-from yaml_compose.formats import FormatDependencyError
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,8 +291,6 @@ def test_adapters_receive_closed_stream_bytes_and_canonical_source(test_path: Pa
 
 
 def test_custom_yaml_constructor_result_is_preserved_through_nested_include(test_path: Path) -> None:
-    from yaml import SafeLoader
-
     @dataclass(frozen=True)
     class DomainValue:
         value: str
@@ -357,30 +355,12 @@ def test_plugin_uses_shared_root_and_byte_limits_before_parsing(test_path: Path)
     assert inside_resolver.opened
 
 
-def test_toml_parser_dependency_is_lazy_and_missing_dependency_is_marked(
-    test_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import yaml_compose._compat as compat
+def test_frozen_registry_reuses_its_snapshot() -> None:
+    class AppRegistry(FormatRegistry):
+        pass
 
-    (test_path / "base.json").write_text('{"value":1}', encoding="utf-8")
-    (test_path / "base.toml").write_text("value = 1\n", encoding="utf-8")
-    config = test_path / "main.yaml"
-    config.write_text("%LOADER YamlCompose\n---\njson: !include base.json\n", encoding="utf-8")
-    original_import_module = compat.importlib.import_module
-    calls: list[str] = []
-
-    def unavailable(name: str) -> object:
-        if name in {"tomllib", "tomli"}:
-            calls.append(name)
-            raise ModuleNotFoundError(name=name)
-        return original_import_module(name)
-
-    monkeypatch.setattr(compat.importlib, "import_module", unavailable)
-    assert load_yaml_file(config) == {"json": {"value": 1}}
-    assert calls == []
-
-    config.write_text("%LOADER YamlCompose\n---\ntoml: !include base.toml\n", encoding="utf-8")
-    with pytest.raises(yaml.YAMLError, match="cannot parse TOML include source") as caught:
-        load_yaml_file(config)
-    assert isinstance(caught.value.__cause__, FormatDependencyError)
-    assert calls == ["tomllib", "tomli"]
+    registry = AppRegistry()
+    frozen = registry.snapshot()
+    assert type(frozen) is AppRegistry
+    assert frozen is not registry
+    assert frozen.snapshot() is frozen

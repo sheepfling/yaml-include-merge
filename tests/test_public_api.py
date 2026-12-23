@@ -30,7 +30,13 @@ def test_public_module_exports(source: Path) -> None:
         assert hasattr(module, name)
     tree = ast.parse(source.read_text(encoding="utf-8"))
     assert ast.get_docstring(tree)
-    declaration = next(node for node in tree.body[1:] if not isinstance(node, (ast.Import, ast.ImportFrom)))
+    imports = (ast.Import, ast.ImportFrom)
+    declaration = next(
+        node
+        for node in tree.body[1:]
+        if not isinstance(node, imports)
+        and not (isinstance(node, ast.Try) and all(isinstance(item, imports) for item in node.body))
+    )
     assert isinstance(declaration, ast.Assign)
     assert len(declaration.targets) == 1 and isinstance(declaration.targets[0], ast.Name)
     assert declaration.targets[0].id == "__all__"

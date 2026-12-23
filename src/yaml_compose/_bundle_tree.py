@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import posixpath
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -34,7 +36,7 @@ def _reference(parent: Path, child: Path) -> str:
     return name if name.startswith("../") else "./" + name
 
 
-def _rewrite(node: Node, paths: list[str]) -> None:
+def _rewrite(node: Node, paths: Sequence[str]) -> None:
     """Change only the reference field, retaining aliases, tags and merge operands."""
     if isinstance(node, ScalarNode):
         node.value = paths[0]
@@ -52,16 +54,28 @@ def _rewrite(node: Node, paths: list[str]) -> None:
     raise ValueError("cannot rewrite include without a path or sources")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _BundleSource:
+    path: Path
+    raw: bool
+
+
+@dataclass(slots=True, kw_only=True)
+class _IncludeSite:
+    node: Node
+    targets: list[Path] = field(default_factory=list[Path])
+
+
 class BundleTree:
     """Collect only the bytes and expressions reached by the normal filesystem loader."""
 
     def __init__(self, root: Path, content: bytes) -> None:
         """Reserve a stable entry point independent of the original configuration name."""
-        self.root = root
-        self.content = {root: content}
-        self.names: dict[tuple[Path, bool], Path] = {(root, False): Path("main.yaml")}
+        self.root: Path = root
+        self.content: dict[Path, bytes] = {root: content}
+        self.names: dict[_BundleSource, Path] = {_BundleSource(path=root, raw=False): Path("main.yaml")}
         self.documents: dict[Path, dict[int, Node]] = {}
-        self.edges: dict[Path, dict[int, tuple[Node, list[Path]]]] = {}
+        self.edges: dict[Path, dict[int, _IncludeSite]] = {}
 
     def document(self, source: Path, node: Node) -> None:
         """Retain a single syntax tree for each document of a repeatedly read file."""
@@ -73,7 +87,7 @@ class BundleTree:
             raise ValueError(f"source changed while bundling: {source}")
         # A YAML file can also be read as opaque bytes, even from itself.
         raw = tag in (INCLUDE_RAW_TAG, INCLUDE_TEXT_TAG)
-        key = (source, raw)
+        key = _BundleSource(path=source, raw=raw)
         if key not in self.names:
             name = source.name
             if any(ch in '<>:"/\\|?*' or ord(ch) < 32 for ch in name) or name.endswith((" ", ".")):
@@ -84,17 +98,18 @@ class BundleTree:
                 name = "_" + name
             self.names[key] = Path("files", f"{len(self.names):04d}", name)
         # Repeated loads have fresh nodes. Only the first tree is emitted.
-        original, targets = self.edges.setdefault(parent, {}).setdefault(site.start_mark.index, (site, []))
-        if original is site:
-            targets.append(self.names[key])
+        edge = self.edges.setdefault(parent, {}).setdefault(site.start_mark.index, _IncludeSite(node=site))
+        if edge.node is site:
+            edge.targets.append(self.names[key])
 
     def write(self, directory: Path, *, compose: bool) -> None:
         """Write regular files only, rebuilding YAML that contains include expressions."""
-        for (source, raw), name in self.names.items():
+        for entry, name in self.names.items():
+            source = entry.path
             data = self.content[source]
-            if not raw and (source in self.edges or (source == self.root and compose)):
-                for site, targets in self.edges.get(source, {}).values():
-                    _rewrite(site, [_reference(name, target) for target in targets])
+            if not entry.raw and (source in self.edges or (source == self.root and compose)):
+                for edge in self.edges.get(source, {}).values():
+                    _rewrite(edge.node, [_reference(name, target) for target in edge.targets])
                 docs = self.documents.get(source, {})
                 if docs:
                     body = yaml.serialize_all(  # pyright: ignore[reportUnknownMemberType]

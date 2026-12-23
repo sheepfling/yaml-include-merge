@@ -139,10 +139,14 @@ def test_jsonpath_needs_no_child_process(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.parametrize("missing", ["jsonpath", "regex"])
-def test_incomplete_installation_is_reported(monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
-    monkeypatch.setitem(sys.modules, missing, None)
-    with pytest.raises(ValueError, match=missing):
-        select_jsonpath(None, "$", DEFAULT_JSONPATH_LIMITS)
+def test_incomplete_installation_is_reported(missing: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", f"import sys; sys.modules[{missing!r}] = None; import yaml_compose"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "ModuleNotFoundError" in result.stderr and missing in result.stderr
 
 
 def test_duplicate_matches_are_independent() -> None:

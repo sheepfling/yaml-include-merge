@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Literal, TypeAlias, get_args
 
+from ._compat import Self
 from .resolver import validate_include_name
 
 WriterPathMode: TypeAlias = Literal["preserve", "relative", "absolute"]
@@ -20,7 +21,7 @@ def validate_writer_path(name: object) -> str:
     return name
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class WriterPaths:
     """Keep conversion policy local to one dump, including all its documents."""
 
@@ -31,7 +32,7 @@ class WriterPaths:
     @classmethod
     def for_output(
         cls, mode: WriterPathMode, path: str | os.PathLike[str], source_root: str | os.PathLike[str] | None
-    ) -> "WriterPaths":
+    ) -> Self:
         """Capture both directories before consuming a document iterator."""
         if mode not in get_args(WriterPathMode):
             raise ValueError("path_mode must be 'preserve', 'relative' or 'absolute'")
@@ -39,7 +40,7 @@ class WriterPaths:
             validate_writer_path(os.fspath(source_root))
         destination = Path(os.path.abspath(path)).parent
         origin = destination if source_root is None or mode == "preserve" else Path(os.path.abspath(source_root))
-        return cls(mode, destination, origin)
+        return cls(mode=mode, destination=destination, origin=origin)
 
     def render(self, name: str, *, glob: bool = False) -> str:
         """Rebase only the fixed prefix, retaining wildcard segments verbatim."""

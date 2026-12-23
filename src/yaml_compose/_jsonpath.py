@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass, fields
 from io import BytesIO
 from typing import Final, Literal, cast
+
+# Import for availability only. The engine accepts a missing strict-mode regex dependency at startup.
+import regex  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from jsonpath import JSONPathEnvironment
+
+from ._compat import Self
 
 
 class JsonPathLimitError(ValueError):
@@ -55,7 +60,7 @@ class JsonPathLimits:
     max_output_bytes: int = 8_388_608
 
     @classmethod
-    def generous(cls) -> JsonPathLimits:
+    def generous(cls) -> Self:
         """Return finite enlarged query budgets for trusted, larger inputs.
 
         This changes neither defaults nor the absence of a memory sandbox.
@@ -81,11 +86,11 @@ class JsonPathLimits:
 DEFAULT_JSONPATH_LIMITS: JsonPathLimits = JsonPathLimits()
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, kw_only=True)
 class _Frame:
     """Track one container without copying its children onto a work stack."""
 
-    children: Iterator[tuple[str | None, object]]
+    children: Iterator[tuple[object, object]]
     identity: int
     depth: int
     closing: bytes
@@ -139,13 +144,13 @@ def _snapshot(value: object, limits: JsonPathLimits) -> bytes:
             active.add(identity)
             if kind is dict:
                 mapping = cast(dict[object, object], current)
-                children = cast(Iterator[tuple[str | None, object]], iter(mapping.items()))
+                children: Iterator[tuple[object, object]] = iter(mapping.items())
                 opening, closing = b"{", b"}"
             else:
                 sequence = cast(list[object], current)
                 children = ((None, item) for item in sequence)
                 opening, closing = b"[", b"]"
-            stack.append(_Frame(children, identity, depth, closing))
+            stack.append(_Frame(children=children, identity=identity, depth=depth, closing=closing))
             _append(output, opening, limits.max_input_bytes)
         elif current is None or kind in (str, bool, int, float):
             _append(output, _scalar(current, limits.max_input_bytes), limits.max_input_bytes)
@@ -177,10 +182,6 @@ def _snapshot(value: object, limits: JsonPathLimits) -> bytes:
 
 def _evaluate(query: str, document: str, max_matches: int, max_output_bytes: int) -> bytes:
     """Evaluate a query and serialize its complete, size-limited nodelist."""
-    from jsonpath import JSONPathEnvironment
-
-    # Require the strict regex dependency even for queries without filters.
-    importlib.import_module("regex")
     compiled = JSONPathEnvironment(strict=True).compile(query)
     output = BytesIO()
     encoder = json.JSONEncoder(ensure_ascii=True, allow_nan=False, separators=(",", ":"))
@@ -211,8 +212,8 @@ def select_jsonpath(value: object, query: str, limits: JsonPathLimits) -> list[o
     Duplicate matches and their order are preserved. Only exact builtin JSON
     types are accepted; tuples, YAML sets, timestamps, non-string object keys,
     non-finite numbers, custom subclasses, and cyclic aliases are rejected.
-    The strict engine runs in-process without a timeout. Invalid queries,
-    missing dependencies and exceeded limits raise ``ValueError``.
+    The strict engine runs in-process without a timeout. Invalid queries
+    and exceeded limits raise ``ValueError``.
     """
     if type(limits) is not JsonPathLimits:
         raise TypeError("jsonpath_limits must be a JsonPathLimits instance")
