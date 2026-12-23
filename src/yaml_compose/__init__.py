@@ -2,7 +2,7 @@
 
 from ._bundle import bundle
 from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimitError, JsonPathLimits
-from ._overlays import YamlType
+from ._overlays import YamlDict, YamlType
 from ._search import IncludeSearch
 from ._unset import UNSET, UnsetType
 from .formats import (
@@ -23,6 +23,7 @@ from .formats import (
 )
 from .limits import (
     DEFAULT_INCLUDE_LIMITS,
+    IncludeBudget,
     IncludeLimits,
     get_default_include_limits,
     set_default_include_limits,
@@ -67,7 +68,18 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, LineRange, WriterPathMode, dump, dump_all
+from .writer import (
+    DeepMerge,
+    DocumentMode,
+    Include,
+    IncludeRaw,
+    IncludeTable,
+    IncludeText,
+    LineRange,
+    WriterPathMode,
+    dump,
+    dump_all,
+)
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
@@ -88,6 +100,7 @@ __all__ = (
     "UNSET",
     "CsvAdapter",
     "DeepMerge",
+    "DocumentMode",
     "DotenvAdapter",
     "FileRoot",
     "FileSource",
@@ -101,6 +114,7 @@ __all__ = (
     "FormatRegistry",
     "FormatSelection",
     "Include",
+    "IncludeBudget",
     "IncludeLimits",
     "IncludeLoader",
     "IncludeRaw",
@@ -126,6 +140,7 @@ __all__ = (
     "UnsetType",
     "WriterPathMode",
     "YamlConfigLoader",
+    "YamlDict",
     "YamlIncludeError",
     "YamlType",
     "bundle",

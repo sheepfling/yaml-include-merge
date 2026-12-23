@@ -142,6 +142,11 @@ shared policies, configure a `YamlConfigLoader` once. The default parser uses Py
 `SafeLoader`; applications can provide a trusted custom loader for their own YAML tags.
 The optional LibYAML C extension is not required; the default uses the Python loader.
 
+For low-level `IncludeLoader` use, pass `budget=IncludeBudget(limits=profile)` to track
+`budget.include_files` and `budget.include_bytes` across nested reads. Omit the argument
+for a fresh budget with the active defaults. Reuse the immutable `IncludeLimits` profile
+across independent loads. Sharing an `IncludeBudget` also shares its running counts.
+
 Filesystem includes resolve relative to the file containing the reference. The default
 resolver is local-only; it does not fetch URLs. Resolved files must stay within allowed roots,
 and configurable limits bound include depth, file count, per-file size, and total included

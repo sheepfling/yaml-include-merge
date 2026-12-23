@@ -9,13 +9,14 @@ change an existing loader.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 
 from ._compat import Self
 from ._unset import UNSET, UnsetType
 
 __all__ = (
     "DEFAULT_INCLUDE_LIMITS",
+    "IncludeBudget",
     "IncludeLimits",
     "get_default_include_limits",
     "resolve_include_limits",
@@ -86,8 +87,8 @@ class IncludeLimits:
 
     def __post_init__(self) -> None:
         """Reject invalid bounds before a limits profile can be used."""
-        for field in fields(IncludeLimits):
-            value: object = getattr(self, field.name)
+        for bound in fields(IncludeLimits):
+            value: object = getattr(self, bound.name)
             if value is not None and (type(value) is not int or value < 0):
                 raise ValueError("include limits must be non-negative integers or None")
 
@@ -104,6 +105,40 @@ def get_default_include_limits() -> IncludeLimits:
     defaults.
     """
     return _configured_default_limits
+
+
+def _require_limits(value: object) -> IncludeLimits:
+    if not isinstance(value, IncludeLimits):
+        raise TypeError("include_limits must be an IncludeLimits instance")
+    return value
+
+
+@dataclass(slots=True, kw_only=True, eq=False)
+class IncludeBudget:
+    """Track resource use across the documents and nested reads of one load.
+
+    Pass an immutable limits profile or omit it to capture the active defaults.
+    Start a fresh budget for each independent load. Reusing a budget accumulates
+    the file, byte and glob counts. Each budget has its own identity and must
+    only be used by one traversal at a time.
+
+    Attributes:
+        limits: Immutable configuration used for this traversal.
+        glob_steps: Filesystem traversal steps charged so far.
+        include_files: Completed include reads, including repeated reads.
+        include_bytes: Total bytes charged across those reads.
+        current_depth: Active include depth, including any seeded stack.
+    """
+
+    limits: IncludeLimits = field(default_factory=get_default_include_limits)
+    glob_steps: int = field(default=0, init=False)
+    include_files: int = field(default=0, init=False)
+    include_bytes: int = field(default=0, init=False)
+    current_depth: int = field(default=0, init=False)
+
+    def __post_init__(self) -> None:
+        """Require an IncludeLimits profile before reading any files."""
+        _require_limits(self.limits)
 
 
 def set_default_include_limits(limits: IncludeLimits) -> None:
@@ -138,9 +173,7 @@ def resolve_include_limits(
     cannot alter an in-progress load. Invalid bounds raise ``ValueError`` and
     an invalid profile raises ``TypeError``.
     """
-    defaults = get_default_include_limits() if include_limits is UNSET else include_limits
-    if not isinstance(defaults, IncludeLimits):
-        raise TypeError("include_limits must be an IncludeLimits instance")
+    defaults = get_default_include_limits() if include_limits is UNSET else _require_limits(include_limits)
     if all(value is UNSET for value in (max_include_depth, max_include_files, max_file_bytes, max_total_include_bytes)):
         return defaults
     return replace(

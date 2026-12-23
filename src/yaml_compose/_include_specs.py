@@ -37,8 +37,8 @@ _OptionName: TypeAlias = Literal[
     "offset",
     "length",
 ]
-_DocumentMode: TypeAlias = Literal["single", "all"]
-_DOCUMENT_MODES: tuple[str, ...] = get_args(_DocumentMode)
+DocumentMode: TypeAlias = Literal["single", "all"]
+_DOCUMENT_MODES: tuple[str, ...] = get_args(DocumentMode)
 _SELECTOR_OPTIONS: frozenset[_OptionName] = frozenset(("json_pointer", "json_path"))
 
 

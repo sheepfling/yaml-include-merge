@@ -31,7 +31,10 @@ Apply these rules to implementation and review. Check the full affected public c
 
 - Put a static, explicit, alphabetized `__all__` immediately after imports in public modules and API initializers.
   Use conventional imports. Prefix internal modules and private definitions with an underscore.
-- Give every consumer-facing type a supported import path. Re-export only where useful. Consume public dependency APIs.
+- Expose each authoritative domain type through a supported public import path. Fix ownership by relocating
+  the definition or intentionally re-exporting the same object. Keep one definition per concept.
+- Never add substitute types, wrappers, protocols, aliases or conversions to work around visibility.
+  Reserve compatibility adapters for established public contracts. Consume public dependency APIs.
 - Annotate parameters, returns, fields and public attributes. Accept the least restrictive interface that works.
   Return the most precise supported type. Reserve `object` for arbitrary values. Resolve typing errors at their source.
 - Write concise Google-style docstrings for packages, modules, classes, construction, functions, methods and properties.

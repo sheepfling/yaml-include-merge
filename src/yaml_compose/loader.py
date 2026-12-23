@@ -51,7 +51,7 @@ from .formats import (
     RecordFormatAdapter,
     UnknownFormatError,
 )
-from .limits import DEFAULT_INCLUDE_LIMITS, IncludeLimits, resolve_include_limits
+from .limits import DEFAULT_INCLUDE_LIMITS, IncludeBudget, IncludeLimits, resolve_include_limits
 from .resolver import (
     FileRoot,
     FileSource,
@@ -134,30 +134,10 @@ class _ResolvedSource:
     spec: IncludeSpec
 
 
-@dataclass(slots=True, kw_only=True)
-class _IncludeBudget:
-    """Per-load counters shared only by the documents and nested reads of one load."""
-
-    limits: IncludeLimits
-    glob_steps: int = 0
-    include_files: int = 0
-    include_bytes: int = 0
-    current_depth: int = 0
-    capture: BundleTree | None = None
-
-
 class _NamedStringIO(StringIO):
     def __init__(self, text: str, name: str) -> None:
         super().__init__(text)
         self.name = name
-
-
-class _ComposedStream(_NamedStringIO):
-    """Carry one load's shared traversal state through PyYAML's stream interface."""
-
-    def __init__(self, text: str, name: str, budget: _IncludeBudget) -> None:
-        super().__init__(text, name)
-        self.budget: _IncludeBudget = budget
 
 
 def _read_text_input(stream: TextIO) -> object:
@@ -316,13 +296,14 @@ def _construct_object(loader: SafeLoader, node: Node, *, deep: bool = True) -> o
 class IncludeLoader(SafeLoader):
     """Construct bounded includes, shallow or deep mapping merges, and list spreads.
 
-    Supply normalized roots and source identities. Pass ``budget=IncludeLimits(...)``
+    Supply normalized roots and source identities. Pass an ``IncludeBudget``
     or omit it for the active defaults. Nested files share the same counters.
     Most applications can use ``load_yaml_dispatch`` or ``YamlConfigLoader`` directly.
     ``yaml_loader`` selects a PyYAML loader class
     whose custom constructors and resolvers are also used for nested files.
     """
 
+    budget: IncludeBudget
     current_file: Path | None
     search_paths: tuple[IncludeRoot, ...]
     allowed_roots: tuple[IncludeRoot, ...]
@@ -345,7 +326,7 @@ class IncludeLoader(SafeLoader):
         allowed_roots: Iterable[IncludeRoot],
         recursive_dispatch: bool,
         load_stack: Iterable[IncludeSource],
-        budget: IncludeLimits | UnsetType = UNSET,
+        budget: IncludeBudget | None = None,
         include_resolver: IncludeResolver | None = None,
         source: IncludeSource | None = None,
         yaml_loader: type[object] = SafeLoader,
@@ -363,8 +344,6 @@ class IncludeLoader(SafeLoader):
         self.recursive_dispatch = recursive_dispatch
         self.load_stack = tuple(load_stack)
         self.yaml_loader = yaml_loader
-        # IncludeLimits is the shared source-read/traversal budget. JSONPath
-        # additionally bounds each query over the completed value and its output.
         if type(jsonpath_limits) is not JsonPathLimits:
             raise TypeError("jsonpath_limits must be a JsonPathLimits profile")
         self.jsonpath_limits = jsonpath_limits
@@ -376,22 +355,19 @@ class IncludeLoader(SafeLoader):
         self.include_resolver = include_resolver or FileSystemIncludeResolver()
         self.source = source or (FileSource(current_file) if current_file is not None else None)
 
-        if isinstance(stream, _ComposedStream):
-            self._budget = stream.budget
-        else:
-            limits = resolve_include_limits(UNSET, UNSET, UNSET, UNSET, include_limits=budget)
-            depth = len(self.load_stack) - int(self.source in self.load_stack)
-            self._budget = _IncludeBudget(limits=limits, current_depth=depth)
-
-    @property
-    def budget(self) -> IncludeLimits:
-        """Return the immutable settings shared by this load and its nested reads."""
-        return self._budget.limits
+        self._capture: BundleTree | None = None
+        if budget is None:
+            budget = IncludeBudget()
+        elif type(budget) is not IncludeBudget:
+            raise TypeError("budget must be an IncludeBudget instance")
+        seeded_depth = len(self.load_stack) - int(self.source in self.load_stack)
+        budget.current_depth = max(budget.current_depth, seeded_depth)
+        self.budget = budget
 
     def construct_document(self, node: Node) -> object:
         """Retain document syntax for a portable copy only when requested."""
-        if self._budget.capture is not None and self.current_file is not None:
-            self._budget.capture.document(self.current_file, node)
+        if self._capture is not None and self.current_file is not None:
+            self._capture.document(self.current_file, node)
         construct = cast(Callable[[Node], object], super().construct_document)  # pyright: ignore[reportUnknownMemberType]
         return construct(node)
 
@@ -408,6 +384,7 @@ class IncludeLoader(SafeLoader):
         frame = self._route_frame(node, tag=INCLUDE_TAG)
         route = (*self.include_route, frame)
         try:
+            limits = self.budget.limits
             spec = parse_many_include_spec(node)
             # Validate all names and resolver capabilities before any source is opened.
             for source in spec.sources:
@@ -418,12 +395,12 @@ class IncludeLoader(SafeLoader):
                     raise ValueError("include globs require the standard filesystem resolver; no fallback is performed")
 
             def step() -> None:
-                self._budget.glob_steps += 1
-                maximum = self.budget.max_glob_steps
-                if maximum is not None and self._budget.glob_steps > maximum:
+                self.budget.glob_steps += 1
+                maximum = limits.max_glob_steps
+                if maximum is not None and self.budget.glob_steps > maximum:
                     raise ValueError(
                         "maximum glob traversal steps exceeded; "
-                        f"max_glob_steps={maximum}, observed={self._budget.glob_steps}, "
+                        f"max_glob_steps={maximum}, observed={self.budget.glob_steps}, "
                         "cumulative across all globs in this top-level load; "
                         "raise include_limits.max_glob_steps for trusted inputs"
                     )
@@ -436,8 +413,8 @@ class IncludeLoader(SafeLoader):
                 if source.glob:
                     remaining = (
                         None
-                        if self.budget.max_include_files is None
-                        else max(0, self.budget.max_include_files - self._budget.include_files)
+                        if limits.max_include_files is None
+                        else max(0, limits.max_include_files - self.budget.include_files)
                     )
                     matches = expand_include_glob(
                         IncludeRequest(
@@ -665,6 +642,7 @@ class IncludeLoader(SafeLoader):
         resolved_override: ResolvedInclude | None = None,
     ) -> _ResolvedSource:
         """Resolve and validate one include source under the current loader context."""
+        limits = self.budget.limits
         frame = self._route_frame(node, tag=tag)
         route = (*self.include_route, frame)
         try:
@@ -710,23 +688,17 @@ class IncludeLoader(SafeLoader):
                     f"include source {source_label!r} is outside the allowed roots",
                     tag=tag,
                 )
-            if (
-                self.budget.max_include_depth is not None
-                and self._budget.current_depth >= self.budget.max_include_depth
-            ):
+            if limits.max_include_depth is not None and self.budget.current_depth >= limits.max_include_depth:
                 include_error(
                     node,
-                    f"maximum include depth ({self.budget.max_include_depth}) exceeded",
+                    f"maximum include depth ({limits.max_include_depth}) exceeded",
                     tag=tag,
                 )
 
-            if (
-                self.budget.max_include_files is not None
-                and self._budget.include_files + 1 > self.budget.max_include_files
-            ):
+            if limits.max_include_files is not None and self.budget.include_files + 1 > limits.max_include_files:
                 include_error(
                     node,
-                    f"maximum include count ({self.budget.max_include_files}) exceeded",
+                    f"maximum include count ({limits.max_include_files}) exceeded",
                     tag=tag,
                 )
 
@@ -754,47 +726,43 @@ class IncludeLoader(SafeLoader):
         collection: MappingNode | None = None,
     ) -> bytes:
         """Read and charge one source against the shared byte/file budgets."""
+        limits = self.budget.limits
         remaining_bytes = (
             None
-            if self.budget.max_total_include_bytes is None
-            else self.budget.max_total_include_bytes - self._budget.include_bytes
+            if limits.max_total_include_bytes is None
+            else limits.max_total_include_bytes - self.budget.include_bytes
         )
         if remaining_bytes is not None and remaining_bytes < 0:
             include_error(
                 node,
-                f"maximum total included bytes ({self.budget.max_total_include_bytes}) exceeded",
+                f"maximum total included bytes ({limits.max_total_include_bytes}) exceeded",
                 tag=tag,
             )
-        active_byte_limits = tuple(
-            limit for limit in (self.budget.max_file_bytes, remaining_bytes) if limit is not None
-        )
+        active_byte_limits = tuple(limit for limit in (limits.max_file_bytes, remaining_bytes) if limit is not None)
         read_limit = min(active_byte_limits) if active_byte_limits else None
         try:
             with target.resolved.open_binary() as stream:
                 content = read_bounded(stream, None if read_limit is None else read_limit + 1)
-            if self.budget.max_file_bytes is not None and len(content) > self.budget.max_file_bytes:
+            if limits.max_file_bytes is not None and len(content) > limits.max_file_bytes:
                 include_error(
                     node,
-                    f"include source {target.label} exceeds the per-file size limit "
-                    f"({self.budget.max_file_bytes} bytes)",
+                    f"include source {target.label} exceeds the per-file size limit ({limits.max_file_bytes} bytes)",
                     tag=tag,
                 )
             if remaining_bytes is not None and len(content) > remaining_bytes:
                 include_error(
                     node,
-                    f"maximum total included bytes ({self.budget.max_total_include_bytes}) exceeded",
+                    f"maximum total included bytes ({limits.max_total_include_bytes}) exceeded",
                     tag=tag,
                 )
-            self._budget.include_files += 1
-            self._budget.include_bytes += len(content)
+            self.budget.include_files += 1
+            self.budget.include_bytes += len(content)
             if (
-                self._budget.capture is not None
+                self._capture is not None
                 and self.current_file is not None
                 and isinstance(target.resolved.source, FileSource)
             ):
-                self._budget.capture.read(
-                    self.current_file, collection or node, target.resolved.source.path, tag, content
-                )
+                self._capture.read(self.current_file, collection or node, target.resolved.source.path, tag, content)
             return content
         except yaml.YAMLError:
             raise
@@ -953,7 +921,7 @@ class IncludeLoader(SafeLoader):
                     tag=tag,
                 )
             if self.recursive_dispatch:
-                self._budget.current_depth += 1
+                self.budget.current_depth += 1
                 try:
                     included_text = _strip_loader_directive(text).text
                     return self._remember_include_result(
@@ -966,7 +934,8 @@ class IncludeLoader(SafeLoader):
                             self.allowed_roots,
                             recursive_dispatch=self.recursive_dispatch,
                             load_stack=(*self.load_stack, target.source),
-                            budget=self._budget,
+                            budget=self.budget,
+                            capture=self._capture,
                             include_resolver=self.include_resolver,
                             yaml_loader=self.yaml_loader,
                             format_registry=self.format_registry,
@@ -980,7 +949,7 @@ class IncludeLoader(SafeLoader):
                         spec=spec,
                     )
                 finally:
-                    self._budget.current_depth -= 1
+                    self.budget.current_depth -= 1
             ordinary_text = _strip_loader_directive(text).text
             if all_documents:
                 return self._remember_include_result(
@@ -1069,7 +1038,7 @@ class IncludeLoader(SafeLoader):
             include_error(node, message, failure, tag=tag)
         return records
 
-    def construct_mapping(self, node: MappingNode, deep: bool = False) -> dict[Hashable, object]:
+    def construct_mapping(self, node: MappingNode, deep: bool = False) -> YamlDict:
         """Apply one shallow ``<<`` or deep ``<<<`` mapping underlay.
 
         Explicit values override the underlay. Under ``<<<``, two mapping values
@@ -1230,7 +1199,8 @@ def _load_composed_text(
     *,
     recursive_dispatch: bool,
     load_stack: Iterable[IncludeSource],
-    budget: _IncludeBudget,
+    budget: IncludeBudget,
+    capture: BundleTree | None,
     include_resolver: IncludeResolver,
     yaml_loader: type[object],
     format_registry: FormatRegistry,
@@ -1242,7 +1212,8 @@ def _load_composed_text(
 ) -> object:
     """Parse text with include behavior using already normalized filesystem state."""
     loader = configured_include_loader(yaml_loader, IncludeLoader)(
-        _ComposedStream(text, source_name, budget),
+        _NamedStringIO(text, source_name),
+        budget=budget,
         current_file=source.path if isinstance(source, FileSource) else None,
         source=source,
         search_paths=search_paths,
@@ -1257,6 +1228,8 @@ def _load_composed_text(
         allow_absolute_includes=allow_absolute_includes,
         include_route=include_route,
     )
+    # Only this module wires bundle recording. Keep it out of the public loader signature.
+    loader._capture = capture  # pyright: ignore[reportPrivateUsage]
     try:
         if all_documents:
             documents: list[object] = []
@@ -1555,8 +1528,7 @@ def _dispatch_stream(
             stack.append(FileSource(item.resolve(strict=True)))
     if source_ref is not None and source_ref not in stack:
         stack.append(source_ref)
-    seeded_depth = len(stack) - int(source_ref is not None)
-    budget = _IncludeBudget(limits=limits, current_depth=seeded_depth, capture=capture)
+    budget = IncludeBudget(limits=limits)
     resolver = include_resolver or FileSystemIncludeResolver()
     formats = (format_registry if format_registry is not None else FormatRegistry()).snapshot()
     result = _load_composed_text(
@@ -1568,6 +1540,7 @@ def _dispatch_stream(
         recursive_dispatch=recursive_dispatch,
         load_stack=stack,
         budget=budget,
+        capture=capture,
         include_resolver=resolver,
         yaml_loader=yaml_loader,
         format_registry=formats,

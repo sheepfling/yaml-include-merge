@@ -11,6 +11,7 @@ from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
 from yaml.resolver import BaseResolver
 
 from ._include_specs import (
+    DocumentMode,
     LineRange,
     validate_byte_count,
     validate_documents,
@@ -31,6 +32,7 @@ from .tags import (
 
 __all__ = (
     "DeepMerge",
+    "DocumentMode",
     "Include",
     "IncludeRaw",
     "IncludeTable",
@@ -93,7 +95,7 @@ class Include:
     path: str | None = None
     _: KW_ONLY
     sources: Sequence[str | Mapping[str, str]] | None = None
-    documents: Literal["single", "all"] | None = None
+    documents: DocumentMode | None = None
     json_pointer: str | None = None
     json_path: str | None = None
 
