@@ -212,7 +212,7 @@ def test_mapping_jsonpath_preserves_nodelist_semantics_and_configured_limits(
         calls.append((value, query, profile))
         return [value]
 
-    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
     root = MemoryRoot("query")
     options = "" if documents is None else f", documents: {documents}"
     result = load_yaml_compose(

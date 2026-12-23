@@ -9,13 +9,14 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from scripts import repository_root
 
 PYTHON_PATHS = ("src", "examples", "scripts", "tests")
-Mode = Literal["all", "python", "tests", "quality"]
+_Mode: TypeAlias = Literal["all", "python", "tests", "quality"]
 
 
 def _rumdl_command() -> str:
@@ -33,24 +34,30 @@ def _rumdl_command() -> str:
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Check:
+    name: str
+    command: tuple[str, ...]
+
+
 def _commands(
     python: str,
     rumdl: str,
     *,
-    mode: Mode,
+    mode: _Mode,
     fix: bool,
-) -> tuple[tuple[str, tuple[str, ...]], ...]:
+) -> list[_Check]:
     """Return the ordered CI commands selected for this run."""
     python_checks = [
-        ("compile", (python, "-m", "compileall", "-q", *PYTHON_PATHS)),
-        ("Ruff lint", (python, "-m", "ruff", "check", *PYTHON_PATHS)),
-        ("Ruff format check", (python, "-m", "ruff", "format", "--check", *PYTHON_PATHS)),
-        ("Pyright", (python, "-m", "scripts.check_pyright")),
+        _Check(name="compile", command=(python, "-m", "compileall", "-q", *PYTHON_PATHS)),
+        _Check(name="Ruff lint", command=(python, "-m", "ruff", "check", *PYTHON_PATHS)),
+        _Check(name="Ruff format check", command=(python, "-m", "ruff", "format", "--check", *PYTHON_PATHS)),
+        _Check(name="Pyright", command=(python, "-m", "scripts.check_pyright")),
     ]
     tests = [
-        (
-            "pytest coverage",
-            (
+        _Check(
+            name="pytest coverage",
+            command=(
                 python,
                 "-m",
                 "pytest",
@@ -61,19 +68,19 @@ def _commands(
         )
     ]
     repository_checks = [
-        ("rumdl", (rumdl, "check", ".")),
-        ("mdrepo", (python, "-m", "mdrepo", "check", ".", "--format", "github")),
-        (
-            "pre-commit configuration",
-            (python, "-m", "pre_commit", "validate-config", ".pre-commit-config.yaml"),
+        _Check(name="rumdl", command=(rumdl, "check", ".")),
+        _Check(name="mdrepo", command=(python, "-m", "mdrepo", "check", ".", "--format", "github")),
+        _Check(
+            name="pre-commit configuration",
+            command=(python, "-m", "pre_commit", "validate-config", ".pre-commit-config.yaml"),
         ),
-        ("pre-commit hooks", (python, "-m", "pre_commit", "run", "--all-files")),
-        ("package build and validation", (python, "-m", "scripts.check_build")),
+        _Check(name="pre-commit hooks", command=(python, "-m", "pre_commit", "run", "--all-files")),
+        _Check(name="package build and validation", command=(python, "-m", "scripts.check_build")),
     ]
-    fixes: list[tuple[str, tuple[str, ...]]] = (
+    fixes: list[_Check] = (
         [
-            ("Ruff fixes", (python, "-m", "ruff", "check", "--fix", *PYTHON_PATHS)),
-            ("Ruff format", (python, "-m", "ruff", "format", *PYTHON_PATHS)),
+            _Check(name="Ruff fixes", command=(python, "-m", "ruff", "check", "--fix", *PYTHON_PATHS)),
+            _Check(name="Ruff format", command=(python, "-m", "ruff", "format", *PYTHON_PATHS)),
         ]
         if fix
         else []
@@ -81,17 +88,17 @@ def _commands(
     if fix and mode in ("all", "quality"):
         fixes.extend(
             [
-                ("Markdown fixes", (rumdl, "check", "--fix", ".")),
-                ("Markdown repository fixes", (python, "-m", "mdrepo", "fix", ".")),
+                _Check(name="Markdown fixes", command=(rumdl, "check", "--fix", ".")),
+                _Check(name="Markdown repository fixes", command=(python, "-m", "mdrepo", "fix", ".")),
             ]
         )
     if mode == "tests":
-        return tuple(tests)
+        return tests
     if mode == "python":
-        return tuple((*fixes, *python_checks, *tests))
+        return [*fixes, *python_checks, *tests]
     if mode == "quality":
-        return tuple((*fixes, *python_checks, *repository_checks))
-    return tuple((*fixes, *python_checks, *tests, *repository_checks))
+        return [*fixes, *python_checks, *repository_checks]
+    return [*fixes, *python_checks, *tests, *repository_checks]
 
 
 def _run(root: Path, command: tuple[str, ...], environment: dict[str, str]) -> int:
@@ -133,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.fix and args.tests_only:
         parser.error("--fix cannot be combined with --tests-only")
 
-    mode: Mode
+    mode: _Mode
     if args.tests_only:
         mode = "tests"
     elif args.python_only:
@@ -168,10 +175,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
         )
         commands = _commands(python, rumdl, mode=mode, fix=args.fix)
-        for name, command in commands:
-            result = _run(root, command, environment)
+        for check in commands:
+            result = _run(root, check.command, environment)
             if result:
-                print(f"Failed check: {name}", file=sys.stderr)
+                print(f"Failed check: {check.name}", file=sys.stderr)
                 return result
 
     print("All CI checks passed")

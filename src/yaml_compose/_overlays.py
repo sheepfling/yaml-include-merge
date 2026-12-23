@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable, Mapping, MutableSet
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from typing import cast
+from typing import TypeAlias, cast
 
 import yaml
 from yaml.constructor import ConstructorError
@@ -18,10 +18,12 @@ from yaml.error import Mark
 
 from .tags import DELETE_TAG, REPLACE_TAG, SPREAD_TAG
 
-YamlDict = dict[Hashable, object]
+YamlDict: TypeAlias = dict[Hashable, object]
 # Built-in SafeLoader, strict JSON, TOML, and raw-byte include values. Mapping
 # and sequence contents stay object-typed so native date/time values remain valid.
-YamlType = YamlDict | list[object] | str | int | float | bool | None | bytes | date | datetime | time | set[Hashable]
+YamlType: TypeAlias = (
+    YamlDict | list[object] | str | int | float | bool | bytes | date | datetime | time | set[Hashable] | None
+)
 DELETE = object()
 
 

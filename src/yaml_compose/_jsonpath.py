@@ -2,12 +2,37 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from io import BytesIO
-from typing import cast
+from typing import Final, Literal, cast
+
+# Import for availability only. The engine accepts a missing strict-mode regex dependency at startup.
+import regex  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from jsonpath import JSONPathEnvironment
+
+from ._compat import Self
+
+
+class JsonPathLimitError(ValueError):
+    """A JSONPath selection exceeded the given resource maximum.
+
+    Inspect the chained cause of the YAML error for resource and maximum.
+    """
+
+    def __init__(
+        self,
+        resource: Literal["query bytes", "input bytes", "input nodes", "input depth", "matches", "output bytes"],
+        maximum: int,
+    ) -> None:
+        """Record which bound stopped evaluation."""
+        super().__init__(resource, maximum)
+        self.resource: Final = resource
+        self.maximum: Final = maximum
+
+    def __str__(self) -> str:
+        return f"JSONPath maximum {self.resource} ({self.maximum}) exceeded"
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +60,7 @@ class JsonPathLimits:
     max_output_bytes: int = 8_388_608
 
     @classmethod
-    def generous(cls) -> JsonPathLimits:
+    def generous(cls) -> Self:
         """Return finite enlarged query budgets for trusted, larger inputs.
 
         This changes neither defaults nor the absence of a memory sandbox.
@@ -52,27 +77,20 @@ class JsonPathLimits:
 
     def __post_init__(self) -> None:
         """Reject disabled, non-finite, boolean, and incorrectly typed limits."""
-        for name in (
-            "max_query_bytes",
-            "max_input_bytes",
-            "max_input_nodes",
-            "max_input_depth",
-            "max_matches",
-            "max_output_bytes",
-        ):
-            value: object = getattr(self, name)
+        for field in fields(JsonPathLimits):
+            value: object = getattr(self, field.name)
             if type(value) is not int or value <= 0:
-                raise ValueError(f"JSONPath {name} must be a positive integer")
+                raise ValueError(f"JSONPath {field.name} must be a positive integer")
 
 
-DEFAULT_JSONPATH_LIMITS = JsonPathLimits()
+DEFAULT_JSONPATH_LIMITS: JsonPathLimits = JsonPathLimits()
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, kw_only=True)
 class _Frame:
     """Track one container without copying its children onto a work stack."""
 
-    children: Iterator[tuple[str | None, object]]
+    children: Iterator[tuple[object, object]]
     identity: int
     depth: int
     closing: bytes
@@ -82,7 +100,7 @@ class _Frame:
 def _append(output: BytesIO, data: bytes, maximum: int) -> None:
     """Append only data that fits the serialized input budget."""
     if output.tell() + len(data) > maximum:
-        raise ValueError(f"JSONPath maximum input bytes ({maximum}) exceeded")
+        raise JsonPathLimitError("input bytes", maximum)
     output.write(data)
 
 
@@ -91,13 +109,13 @@ def _scalar(value: object, maximum: int) -> bytes:
     if type(value) is str:
         string = value
         if len(string) > maximum:
-            raise ValueError(f"JSONPath maximum input bytes ({maximum}) exceeded")
+            raise JsonPathLimitError("input bytes", maximum)
         try:
             string.encode("utf-8")
         except UnicodeError as exc:
             raise ValueError("JSONPath input strings must contain valid Unicode scalar values") from exc
     if type(value) is int and value.bit_length() > maximum * 4:
-        raise ValueError(f"JSONPath maximum input bytes ({maximum}) exceeded")
+        raise JsonPathLimitError("input bytes", maximum)
     try:
         return json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
     except (ValueError, OverflowError) as exc:
@@ -115,9 +133,9 @@ def _snapshot(value: object, limits: JsonPathLimits) -> bytes:
     while True:
         nodes += 1
         if nodes > limits.max_input_nodes:
-            raise ValueError(f"JSONPath maximum input nodes ({limits.max_input_nodes}) exceeded")
+            raise JsonPathLimitError("input nodes", limits.max_input_nodes)
         if depth > limits.max_input_depth:
-            raise ValueError(f"JSONPath maximum input depth ({limits.max_input_depth}) exceeded")
+            raise JsonPathLimitError("input depth", limits.max_input_depth)
         kind = type(current)
         if kind in (dict, list):
             identity = id(current)
@@ -126,13 +144,13 @@ def _snapshot(value: object, limits: JsonPathLimits) -> bytes:
             active.add(identity)
             if kind is dict:
                 mapping = cast(dict[object, object], current)
-                children = cast(Iterator[tuple[str | None, object]], iter(mapping.items()))
+                children: Iterator[tuple[object, object]] = iter(mapping.items())
                 opening, closing = b"{", b"}"
             else:
                 sequence = cast(list[object], current)
                 children = ((None, item) for item in sequence)
                 opening, closing = b"[", b"]"
-            stack.append(_Frame(children, identity, depth, closing))
+            stack.append(_Frame(children=children, identity=identity, depth=depth, closing=closing))
             _append(output, opening, limits.max_input_bytes)
         elif current is None or kind in (str, bool, int, float):
             _append(output, _scalar(current, limits.max_input_bytes), limits.max_input_bytes)
@@ -164,10 +182,6 @@ def _snapshot(value: object, limits: JsonPathLimits) -> bytes:
 
 def _evaluate(query: str, document: str, max_matches: int, max_output_bytes: int) -> bytes:
     """Evaluate a query and serialize its complete, size-limited nodelist."""
-    from jsonpath import JSONPathEnvironment
-
-    # Require the strict regex dependency even for queries without filters.
-    importlib.import_module("regex")
     compiled = JSONPathEnvironment(strict=True).compile(query)
     output = BytesIO()
     encoder = json.JSONEncoder(ensure_ascii=True, allow_nan=False, separators=(",", ":"))
@@ -175,7 +189,7 @@ def _evaluate(query: str, document: str, max_matches: int, max_output_bytes: int
     def append(chunk: bytes) -> None:
         """Enforce the budget before retaining another output chunk."""
         if output.tell() + len(chunk) > max_output_bytes:
-            raise ValueError(f"JSONPath maximum output bytes ({max_output_bytes}) exceeded")
+            raise JsonPathLimitError("output bytes", max_output_bytes)
         output.write(chunk)
 
     append(b"[")
@@ -183,7 +197,7 @@ def _evaluate(query: str, document: str, max_matches: int, max_output_bytes: int
     # input as JSON data and would otherwise decode scalar values a second time.
     for index, match in enumerate(compiled.finditer(document)):
         if index >= max_matches:
-            raise ValueError(f"JSONPath maximum matches ({max_matches}) exceeded")
+            raise JsonPathLimitError("matches", max_matches)
         if index:
             append(b",")
         for chunk in encoder.iterencode(match.obj):
@@ -198,21 +212,21 @@ def select_jsonpath(value: object, query: str, limits: JsonPathLimits) -> list[o
     Duplicate matches and their order are preserved. Only exact builtin JSON
     types are accepted; tuples, YAML sets, timestamps, non-string object keys,
     non-finite numbers, custom subclasses, and cyclic aliases are rejected.
-    The strict engine runs in-process without a timeout. Invalid queries,
-    missing dependencies and exceeded limits raise ``ValueError``.
+    The strict engine runs in-process without a timeout. Invalid queries
+    and exceeded limits raise ``ValueError``.
     """
     if type(limits) is not JsonPathLimits:
         raise TypeError("jsonpath_limits must be a JsonPathLimits instance")
     if type(query) is not str or not query:
         raise ValueError("JSONPath query must be a non-empty string")
     if len(query) > limits.max_query_bytes:
-        raise ValueError(f"JSONPath maximum query bytes ({limits.max_query_bytes}) exceeded")
+        raise JsonPathLimitError("query bytes", limits.max_query_bytes)
     try:
         query_bytes = query.encode("utf-8")
     except UnicodeError as exc:
         raise ValueError("JSONPath query must be valid UTF-8") from exc
     if len(query_bytes) > limits.max_query_bytes:
-        raise ValueError(f"JSONPath maximum query bytes ({limits.max_query_bytes}) exceeded")
+        raise JsonPathLimitError("query bytes", limits.max_query_bytes)
     document = _snapshot(value, limits)
     try:
         encoded = _evaluate(query, document.decode("ascii"), limits.max_matches, limits.max_output_bytes)

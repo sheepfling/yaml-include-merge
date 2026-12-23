@@ -10,17 +10,20 @@ the dataclasses below represent its already-validated normalized output.
 from __future__ import annotations
 
 import codecs
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, get_args
+from io import BytesIO, StringIO, TextIOWrapper
+from itertools import islice
+from typing import Literal, TypeAlias, get_args
 
 from yaml import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.constructor import SafeConstructor
 from yaml.resolver import BaseResolver
 
-from ._selectors import validate_json_pointer as _validate_json_pointer
+from ._selectors import validate_json_pointer
 from .tags import INCLUDE_RAW_TAG, INCLUDE_TAG, INCLUDE_TEXT_TAG
 
-_OptionName = Literal[
+_OptionName: TypeAlias = Literal[
     "path",
     "sources",
     "glob",
@@ -34,12 +37,49 @@ _OptionName = Literal[
     "offset",
     "length",
 ]
-_DocumentMode = Literal["single", "all"]
+_DocumentMode: TypeAlias = Literal["single", "all"]
 _DOCUMENT_MODES: tuple[str, ...] = get_args(_DocumentMode)
 _SELECTOR_OPTIONS: frozenset[_OptionName] = frozenset(("json_pointer", "json_path"))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LineRange:
+    """One-based inclusive text range. Omit either bound to read to that edge."""
+
+    start: int | None = None
+    end: int | None = None
+
+    def __post_init__(self) -> None:
+        """Reject invalid bounds before reading or writing a manifest."""
+        for name, bound in (("start", self.start), ("end", self.end)):
+            if bound is not None and (type(bound) is not int or bound < 1):
+                raise ValueError(f"lines.{name} must be a positive integer")
+        if self.end is not None and self.start is not None and self.end < self.start:
+            raise ValueError("lines.end must be greater than or equal to lines.start")
+
+    def select(self, text: str) -> str:
+        """Select physical lines while retaining CR, LF and CRLF terminators."""
+        # Clip arbitrary Python integers to a safe upper bound for islice.
+        start = 0 if self.start is None else min(self.start - 1, len(text))
+        stop = None if self.end is None else min(self.end, len(text))
+        with StringIO(text, newline="") as stream:
+            return "".join(islice(stream, start, stop))
+
+
+def validate_text_encoding(encoding: object) -> None:
+    """Require a text codec without running a binary transform."""
+    if not isinstance(encoding, str) or not encoding:
+        raise ValueError("encoding must be a non-empty string")
+    try:
+        # TextIOWrapper alone accepts "locale", which bytes.decode cannot resolve.
+        codecs.lookup(encoding)
+        with TextIOWrapper(BytesIO(), encoding=encoding):
+            pass
+    except (LookupError, TypeError, ValueError) as exc:
+        raise ValueError(f"encoding {encoding!r} is not a supported text encoding") from exc
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class IncludeSpec:
     """Normalized options for one literal source path and explicit selection."""
 
@@ -47,9 +87,7 @@ class IncludeSpec:
     json_pointer: str | None = None
     json_path: str | None = None
     encoding: str = "utf-8"
-    line_start: int = 1
-    line_end: int | None = None
-    select_lines: bool = False
+    lines: LineRange | None = None
     offset: int = 0
     length: int | None = None
     all_documents: bool = False
@@ -82,43 +120,65 @@ def _string(node: Node, *, name: str, empty: bool = False) -> str:
     return node.value
 
 
-def _integer(node: Node, *, name: str, minimum: int) -> int:
-    """Accept YAML integers, but never booleans or implicitly coerced strings."""
-    requirement = "positive" if minimum == 1 else "non-negative"
+def _integer(node: Node, *, name: str) -> int:
+    """Decode a YAML integer without coercing strings or booleans."""
     if not isinstance(node, ScalarNode) or node.tag != "tag:yaml.org,2002:int":
-        raise ValueError(f"{name} must be a {requirement} integer")
+        raise ValueError(f"{name} must be an integer")
     try:
-        value = SafeConstructor().construct_yaml_int(node)
+        return SafeConstructor().construct_yaml_int(node)
     except (ValueError, IndexError) as exc:
-        raise ValueError(f"{name} must be a {requirement} integer") from exc
-    if value < minimum:
-        raise ValueError(f"{name} must be a {requirement} integer")
+        raise ValueError(f"{name} must be an integer") from exc
+
+
+def _byte_count(node: Node, *, name: str) -> int:
+    """Read a non-negative byte offset or length."""
+    value = _integer(node, name=name)
+    validate_byte_count(value, name=name)
     return value
 
 
-def _all_documents(options: dict[_OptionName, Node]) -> bool:
+def validate_byte_count(value: object, *, name: str) -> None:
+    """Reject booleans and negative byte bounds."""
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+
+
+def _all_documents(options: Mapping[_OptionName, Node]) -> bool:
     """Validate the shared, explicit YAML stream mode without constructing tags."""
     documents = _string(options["documents"], name="documents") if "documents" in options else "single"
-    if documents not in _DOCUMENT_MODES:
-        raise ValueError("documents must be 'single' or 'all'")
+    validate_documents(documents)
     return documents == "all"
 
 
-@dataclass(frozen=True, slots=True)
+def validate_documents(documents: str) -> None:
+    if documents not in _DOCUMENT_MODES:
+        raise ValueError("documents must be 'single' or 'all'")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _JsonSelectors:
     json_pointer: str | None
     json_path: str | None
 
 
-def _json_selectors(options: dict[_OptionName, Node]) -> _JsonSelectors:
+def _json_selectors(options: Mapping[_OptionName, Node]) -> _JsonSelectors:
     """Validate the same selector contract for single and collected sources."""
-    if "json_pointer" in options and "json_path" in options:
-        raise ValueError("json_pointer and json_path are mutually exclusive")
     pointer = _string(options["json_pointer"], name="json_pointer", empty=True) if "json_pointer" in options else None
-    if pointer is not None:
-        _validate_json_pointer(pointer)
     query = _string(options["json_path"], name="json_path") if "json_path" in options else None
+    validate_selectors(pointer, query)
     return _JsonSelectors(json_pointer=pointer, json_path=query)
+
+
+def validate_selectors(pointer: object, query: object) -> None:
+    """Validate selector options without evaluating a query."""
+    if pointer is not None and query is not None:
+        raise ValueError("json_pointer and json_path are mutually exclusive")
+    if pointer is not None:
+        if not isinstance(pointer, str):
+            raise ValueError("json_pointer must be a string")
+        validate_json_pointer(pointer)
+    if query is not None and (not isinstance(query, str) or not query):
+        raise ValueError("json_path must be a non-empty string")
 
 
 def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
@@ -140,39 +200,32 @@ def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
     all_documents = _all_documents(options) if tag == INCLUDE_TAG else False
 
     if tag == INCLUDE_RAW_TAG:
-        offset = _integer(options["offset"], name="offset", minimum=0) if "offset" in options else 0
-        length = _integer(options["length"], name="length", minimum=0) if "length" in options else None
-        return IncludeSpec(path, offset=offset, length=length)
+        offset = _byte_count(options["offset"], name="offset") if "offset" in options else 0
+        length = _byte_count(options["length"], name="length") if "length" in options else None
+        return IncludeSpec(path=path, offset=offset, length=length)
 
     if tag == INCLUDE_TEXT_TAG:
         encoding = _string(options["encoding"], name="encoding") if "encoding" in options else "utf-8"
-        try:
-            codec = codecs.lookup(encoding)
-            # Use the same registry distinction as bytes.decode, without
-            # executing a binary transform merely to validate its name.
-            if not getattr(codec, "_is_text_encoding", True):
-                raise ValueError(f"encoding {encoding!r} is not a supported text encoding")
-        except (LookupError, TypeError, UnicodeError) as exc:
-            raise ValueError(f"encoding {encoding!r} is not a supported text encoding") from exc
-        start, end = 1, None
+        validate_text_encoding(encoding)
+        bounds = None
         if "lines" in options:
             lines = _mapping(options["lines"], name="lines", allowed=frozenset(("start", "end")))
-            start = _integer(lines["start"], name="lines.start", minimum=1) if "start" in lines else 1
-            end = _integer(lines["end"], name="lines.end", minimum=1) if "end" in lines else None
-            if end is not None and end < start:
-                raise ValueError("lines.end must be greater than or equal to lines.start")
-        return IncludeSpec(path, encoding=encoding, line_start=start, line_end=end, select_lines="lines" in options)
+            bounds = LineRange(
+                start=_integer(lines["start"], name="lines.start") if "start" in lines else None,
+                end=_integer(lines["end"], name="lines.end") if "end" in lines else None,
+            )
+        return IncludeSpec(path=path, encoding=encoding, lines=bounds)
 
     selectors = _json_selectors(options)
     return IncludeSpec(
-        path,
+        path=path,
         json_pointer=selectors.json_pointer,
         json_path=selectors.json_path,
         all_documents=all_documents,
     )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ManySource:
     """One inert literal path or explicit filesystem pattern and its source mark."""
 
@@ -181,7 +234,7 @@ class ManySource:
     node: Node
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ManyIncludeSpec:
     """Shared selection options applied once to each completed source result."""
 
@@ -213,14 +266,14 @@ def parse_many_include_spec(node: Node) -> ManyIncludeSpec:
             if len(source) != 1:
                 raise ValueError("each source mapping must contain exactly one path or glob")
             key = next(iter(source))
-            sources.append(ManySource(_string(source[key], name=key), key == "glob", source[key]))
+            sources.append(ManySource(path=_string(source[key], name=key), glob=key == "glob", node=source[key]))
         else:
-            sources.append(ManySource(_string(entry, name="path"), False, entry))
+            sources.append(ManySource(path=_string(entry, name="path"), glob=False, node=entry))
     all_documents = _all_documents(options)
     selectors = _json_selectors(options)
     return ManyIncludeSpec(
-        tuple(sources),
-        all_documents,
+        sources=tuple(sources),
+        all_documents=all_documents,
         json_pointer=selectors.json_pointer,
         json_path=selectors.json_path,
     )

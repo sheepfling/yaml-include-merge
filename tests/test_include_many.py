@@ -66,7 +66,7 @@ def test_jsonpath_preserves_each_source_nodelist_and_policy(
         calls.append((value, query, policy))
         return query_results
 
-    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
     root = MemoryRoot("jsonpath-many")
     result = load_yaml_compose(
         StringIO("!include {sources: [a.yaml, b.yaml], json_path: '$.x'}"),
@@ -232,10 +232,10 @@ def test_invalid_glob_step_profiles_are_rejected(invalid: object) -> None:
         IncludeLimits(max_glob_steps=invalid)  # pyright: ignore[reportArgumentType]
 
 
-def test_glob_profile_is_snapshotted_and_mutable_like_existing_limits() -> None:
+def test_glob_limit_survives_an_unrelated_override() -> None:
     profile = IncludeLimits(max_glob_steps=10)
-    loader = YamlConfigLoader(include_limits=profile)
-    profile.max_glob_steps = 20
+    loader = YamlConfigLoader(include_limits=profile, max_include_depth=2)
+    assert loader.include_limits.max_include_depth == 2
     assert loader.include_limits.max_glob_steps == 10
 
 
@@ -354,6 +354,6 @@ def test_documents_all_jsonpath_runs_once_per_document_list(monkeypatch: pytest.
         captured.append(value)
         return [2]
 
-    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
     assert load_many("{sources: [a.yaml], documents: all, json_path: '$[1].x'}", {"a.yaml": "x: 1\n---\nx: 2"}) == [[2]]
     assert captured == [[{"x": 1}, {"x": 2}]]

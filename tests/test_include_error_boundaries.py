@@ -10,6 +10,7 @@ import yaml
 
 from yaml_compose import (
     IncludeRouteFrame,
+    JsonPathLimitError,
     JsonPathLimits,
     MemoryIncludeResolver,
     MemoryRoot,
@@ -30,23 +31,22 @@ def test_public_route_identity_and_legacy_pickle_reference_survive_internal_extr
 
 
 @pytest.mark.parametrize(
-    ("message", "hint"),
+    ("cause", "hint"),
     [
-        ("JSONPath maximum input bytes (1) exceeded", True),
-        ("JSONPath maximum matches (1) exceeded", True),
-        ("JSONPath evaluation failed: JSONPathSyntaxError: invalid query '$.maximum'", False),
-        ("JSONPath input object member names must be strings", False),
+        (loader.JsonPathLimitError("input bytes", 1), True),
+        (loader.JsonPathLimitError("matches", 1), True),
+        (ValueError("JSONPath maximum matches (1) exceeded"), False),
+        (ValueError("JSONPath evaluation failed: JSONPathSyntaxError: invalid query '$.maximum'"), False),
+        (ValueError("JSONPath input object member names must be strings"), False),
     ],
 )
 def test_budget_hint_is_actionable_without_mislabeling_invalid_queries(
-    monkeypatch: pytest.MonkeyPatch, message: str, hint: bool
+    monkeypatch: pytest.MonkeyPatch, cause: ValueError, hint: bool
 ) -> None:
-    cause = ValueError(message)
-
     def fail(value: object, query: str, limits: JsonPathLimits) -> list[object]:
         raise cause
 
-    monkeypatch.setattr(loader, "_select_jsonpath", fail)
+    monkeypatch.setattr(loader, "select_jsonpath", fail)
     root = MemoryRoot("budget-hints")
     with pytest.raises(yaml.YAMLError) as caught:
         loader.load_yaml_compose(
@@ -55,6 +55,23 @@ def test_budget_hint_is_actionable_without_mislabeling_invalid_queries(
             include_resolver=MemoryIncludeResolver(root, {"data.yaml": "{}"}),
         )
     assert ("jsonpath_limits=JsonPathLimits.generous()" in str(caught.value)) is hint
-    assert message in str(caught.value)
+    assert str(cause) in str(caught.value)
     assert caught.value.__cause__ is cause
     assert get_include_route(caught.value)[-1].requested_path == "data.yaml"
+
+
+def test_limit_cause_identifies_the_resource_and_preserves_exception_behavior() -> None:
+    root = MemoryRoot("limits")
+    with pytest.raises(yaml.YAMLError) as caught:
+        loader.load_yaml_compose(
+            StringIO("!include {path: data.yaml, json_path: '$[*]'}"),
+            allowed_roots=[root],
+            include_resolver=MemoryIncludeResolver(root, {"data.yaml": "[1, 2]"}),
+            jsonpath_limits=JsonPathLimits(max_matches=1),
+        )
+    cause = caught.value.__cause__
+    assert isinstance(cause, JsonPathLimitError)
+    assert (cause.resource, cause.maximum) == ("matches", 1)
+    assert get_include_route(caught.value)[-1].requested_path == "data.yaml"
+    assert cause.__traceback__ is not None
+    assert str(pickle.loads(pickle.dumps(cause))) == str(cause)

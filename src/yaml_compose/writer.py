@@ -1,20 +1,23 @@
 """Write YAML documents with explicit yaml-compose includes."""
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, field
 from os import PathLike
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict, cast
 
+import yaml
 from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
-from yaml import dump as _yaml_dump
 from yaml.resolver import BaseResolver
 
-from ._include_specs import parse_include_spec as _parse_include_spec
-from ._include_specs import parse_many_include_spec as _parse_many_include_spec
-from ._writer_paths import WriterPathMode
-from ._writer_paths import WriterPaths as _WriterPaths
-from ._writer_paths import validate_writer_path as _validate_writer_path
+from ._include_specs import (
+    LineRange,
+    validate_byte_count,
+    validate_documents,
+    validate_selectors,
+    validate_text_encoding,
+)
+from ._writer_paths import WriterPathMode, WriterPaths, validate_writer_path
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
@@ -26,12 +29,61 @@ from .tags import (
     LOADER_DIRECTIVE,
 )
 
-__all__ = ("DeepMerge", "Include", "IncludeRaw", "IncludeTable", "IncludeText", "WriterPathMode", "dump", "dump_all")
+__all__ = (
+    "DeepMerge",
+    "Include",
+    "IncludeRaw",
+    "IncludeTable",
+    "IncludeText",
+    "LineRange",
+    "WriterPathMode",
+    "dump",
+    "dump_all",
+)
 
 
 @dataclass(frozen=True, slots=True)
 class DeepMerge:
     """Use as a mapping key to emit an explicit recursive merge directive."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Source(Mapping[str, str]):
+    """Keep source lookup and equality compatible with the public mapping input."""
+
+    kind: Literal["path", "glob"]
+    value: str
+
+    def __getitem__(self, key: str) -> str:
+        if key != self.kind:
+            raise KeyError(key)
+        return self.value
+
+    def __iter__(self) -> Iterator[str]:
+        yield self.kind
+
+    def __len__(self) -> int:
+        return 1
+
+
+def _source(entry: object) -> str | _Source:
+    if isinstance(entry, str):
+        return validate_writer_path(entry)
+    if not isinstance(entry, Mapping):
+        raise ValueError("each source must be a path or a mapping")
+    options = cast(Mapping[object, object], entry)
+    if len(options) != 1:
+        raise ValueError("each source mapping must contain exactly one path or glob")
+    kind, value = next(iter(options.items()))
+    if kind not in ("path", "glob"):
+        raise ValueError(f"unknown source option {kind!r}")
+    return _Source(kind, validate_writer_path(value))
+
+
+def _sources(entries: object) -> tuple[str | _Source, ...]:
+    if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)) or not entries:
+        raise ValueError("sources must be a non-empty sequence of entries")
+    return tuple(_source(entry) for entry in cast(Sequence[object], entries))
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,13 +98,16 @@ class Include:
     json_path: str | None = None
 
     def __post_init__(self) -> None:
-        """Require exactly one source form."""
+        """Snapshot sources and reject invalid options before writing."""
         if (self.path is None) == (self.sources is None):
             raise ValueError("Include requires exactly one of path or sources")
         if self.path is not None:
-            _validate_writer_path(self.path)
-        if isinstance(self.sources, str):
-            raise ValueError("sources must be a sequence of entries, not a string")
+            validate_writer_path(self.path)
+        if self.sources is not None:
+            object.__setattr__(self, "sources", _sources(self.sources))
+        if self.documents is not None:
+            validate_documents(self.documents)
+        validate_selectors(self.json_pointer, self.json_path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,21 +118,43 @@ class IncludeTable:
 
     def __post_init__(self) -> None:
         """Require a local path."""
-        _validate_writer_path(self.path)
+        validate_writer_path(self.path)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class IncludeText:
     """Include decoded text with optional one-based inclusive line bounds."""
 
     path: str
-    _: KW_ONLY
-    encoding: str | None = None
-    lines: Mapping[str, int] | None = None
+    encoding: str | None = field(default=None, kw_only=True)
+    lines: LineRange | None = field(default=None, kw_only=True)
 
-    def __post_init__(self) -> None:
-        """Require a local path."""
-        _validate_writer_path(self.path)
+    # A generated initializer would require LineRange from callers or expose a weaker lines type.
+    def __init__(
+        self, path: str, *, encoding: str | None = None, lines: LineRange | Mapping[str, int] | None = None
+    ) -> None:
+        """Capture a validated range while accepting existing mapping inputs."""
+        validate_writer_path(path)
+        if encoding is not None:
+            validate_text_encoding(encoding)
+        object.__setattr__(self, "path", path)
+        object.__setattr__(self, "encoding", encoding)
+        object.__setattr__(self, "lines", _line_range(lines))
+
+
+def _line_range(value: object) -> LineRange | None:
+    """Snapshot the legacy mapping form without treating explicit nulls as omitted."""
+    if value is None or isinstance(value, LineRange):
+        return value
+    if not isinstance(value, Mapping):
+        raise ValueError("lines must be a mapping")
+    bounds = dict(cast(Mapping[str, int | None], value))
+    for key, bound in bounds.items():
+        if key not in ("start", "end"):
+            raise ValueError(f"unknown lines option {key!r}")
+        if bound is None:
+            raise ValueError(f"lines.{key} must be a positive integer")
+    return LineRange(start=bounds.get("start"), end=bounds.get("end"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +168,17 @@ class IncludeRaw:
 
     def __post_init__(self) -> None:
         """Require a local path."""
-        _validate_writer_path(self.path)
+        validate_writer_path(self.path)
+        if self.offset is not None:
+            validate_byte_count(self.offset, name="offset")
+        if self.length is not None:
+            validate_byte_count(self.length, name="length")
 
 
 class _ComposeDumper(SafeDumper):
     """Keep the include representers local to the compose writer."""
 
-    paths: _WriterPaths
+    paths: WriterPaths
 
     def serialize_node(self, node: Node, parent: Node | None, index: object) -> None:
         """Restrict DeepMerge to mapping keys before writing the destination."""
@@ -118,8 +199,8 @@ def _can_supply_mapping(node: Node) -> bool:
         return True
     if not isinstance(node, MappingNode) or any(key.value == "sources" for key, _ in node.value):
         return False
-    spec = _parse_include_spec(node, tag=INCLUDE_TAG)
-    return spec.json_path is None and (not spec.all_documents or bool(spec.json_pointer))
+    options = {key.value: value.value for key, value in node.value}
+    return "json_path" not in options and (options.get("documents") != "all" or bool(options.get("json_pointer")))
 
 
 def _represent_deep_merge(_dumper: _ComposeDumper, _value: DeepMerge) -> ScalarNode:
@@ -135,20 +216,19 @@ def _represent_options(dumper: _ComposeDumper, tag: str, path: str | None, **opt
     if path is not None and len(fields) == 1:
         return ScalarNode(tag, path)
 
-    # Validate the exact nodes that will be emitted with the reader's inert grammar.
-    node: MappingNode = dumper.represent_mapping(tag, fields)
-    if "sources" in fields:
-        for source in _parse_many_include_spec(node).sources:
-            source.node.value = dumper.paths.render(source.path, glob=source.glob)
-    else:
-        _parse_include_spec(node, tag=tag)
-    return node
+    return dumper.represent_mapping(tag, fields)
 
 
 def _represent_include(dumper: _ComposeDumper, value: Include) -> Node:
-    sources = None
+    sources: list[str | dict[str, str]] | None = None
     if value.sources is not None:
-        sources = [entry if isinstance(entry, str) else dict(entry) for entry in value.sources]
+        sources = []
+        for entry in value.sources:
+            if isinstance(entry, str):
+                sources.append(dumper.paths.render(entry))
+            else:
+                kind, path = next(iter(entry.items()))
+                sources.append({kind: dumper.paths.render(path, glob=kind == "glob")})
     return _represent_options(
         dumper,
         INCLUDE_TAG,
@@ -164,8 +244,22 @@ def _represent_include_table(dumper: _ComposeDumper, value: IncludeTable) -> Sca
     return ScalarNode(INCLUDE_TABLE_TAG, dumper.paths.render(value.path))
 
 
+class _LineRangeData(TypedDict, total=False):
+    start: int
+    end: int
+
+
+def _serialize_line_range(value: LineRange) -> _LineRangeData:
+    data: _LineRangeData = {}
+    if value.start is not None:
+        data["start"] = value.start
+    if value.end is not None:
+        data["end"] = value.end
+    return data
+
+
 def _represent_text(dumper: _ComposeDumper, value: IncludeText) -> Node:
-    lines = None if value.lines is None else dict(value.lines)
+    lines = None if value.lines is None else _serialize_line_range(value.lines)
     return _represent_options(dumper, INCLUDE_TEXT_TAG, value.path, encoding=value.encoding, lines=lines)
 
 
@@ -214,13 +308,13 @@ def dump_all(
     destination = Path(path).absolute()
 
     class ManifestDumper(_ComposeDumper):
-        paths = _WriterPaths.for_output(path_mode, destination, source_root)
+        paths = WriterPaths.for_output(path_mode, destination, source_root)
 
     # Finish serialization before opening the destination, even for a failing iterator.
     parts: list[str] = []
     for document in documents:
         parts.append("---\n")
-        parts.append(_yaml_dump(document, Dumper=ManifestDumper, sort_keys=False, allow_unicode=True))
+        parts.append(yaml.dump(document, Dumper=ManifestDumper, sort_keys=False, allow_unicode=True))
     with destination.open("w", encoding="utf-8", newline="\n") as stream:
         if parts:
             stream.write(f"%{LOADER_DIRECTIVE} {COMPOSE_LOADER_TAG}\n")

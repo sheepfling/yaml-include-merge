@@ -1,7 +1,7 @@
 """Safe YAML loading with file includes and mapping overlays."""
 
 from ._bundle import bundle
-from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits
+from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimitError, JsonPathLimits
 from ._overlays import YamlType
 from ._search import IncludeSearch
 from ._unset import UNSET, UnsetType
@@ -67,7 +67,7 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, WriterPathMode, dump, dump_all
+from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, LineRange, WriterPathMode, dump, dump_all
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
@@ -113,7 +113,9 @@ __all__ = (
     "IncludeTable",
     "IncludeText",
     "IniAdapter",
+    "JsonPathLimitError",
     "JsonPathLimits",
+    "LineRange",
     "MemoryIncludeResolver",
     "MemoryRoot",
     "MemorySource",

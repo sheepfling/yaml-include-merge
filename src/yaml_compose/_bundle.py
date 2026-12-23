@@ -11,10 +11,9 @@ from tempfile import TemporaryDirectory
 from typing import cast
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from ._bundle_tree import BundleTree as _BundleTree
+from ._bundle_tree import BundleTree
 from ._jsonpath import DEFAULT_JSONPATH_LIMITS, JsonPathLimits
-from ._search import DEFAULT_INCLUDE_SEARCH as _DEFAULT_INCLUDE_SEARCH
-from ._search import IncludeSearch
+from ._search import DEFAULT_INCLUDE_SEARCH, IncludeSearch
 from ._unset import UNSET, UnsetType
 from .limits import IncludeLimits, resolve_include_limits
 from .loader import _dispatch_stream, load_yaml_file_all  # pyright: ignore[reportPrivateUsage]
@@ -69,7 +68,7 @@ def bundle(
     compose: bool = False,
     search_paths: Iterable[str | PathLike[str]] = (),
     allowed_roots: Iterable[str | PathLike[str]] | None = None,
-    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH,
+    include_search: IncludeSearch = DEFAULT_INCLUDE_SEARCH,
     allow_absolute_includes: bool = True,
     include_limits: IncludeLimits | UnsetType = UNSET,
     jsonpath_limits: JsonPathLimits = DEFAULT_JSONPATH_LIMITS,
@@ -86,7 +85,7 @@ def bundle(
         raise FileExistsError(f"bundle destination already exists: {output}")
     limits = resolve_include_limits(UNSET, UNSET, UNSET, UNSET, include_limits=include_limits)
     content = root.read_bytes()
-    tree = _BundleTree(root, content)
+    tree = BundleTree(root, content)
     expected = _dispatch_stream(
         StringIO(content.decode("utf-8"), newline=None),
         source_path=root,

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import PurePath
-from typing import Final, Literal, TypeVar, cast, get_args
+from typing import Final, Literal, TypeAlias, TypeVar, cast, get_args
 
-IncludeSearch = Literal["local-first", "search-first", "local-only", "search-only"]
+IncludeSearch: TypeAlias = Literal["local-first", "search-first", "local-only", "search-only"]
 """Lookup policy for include names without an explicit relative prefix.
 
 ``local`` means the directory of the document containing that include.

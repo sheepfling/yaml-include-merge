@@ -15,6 +15,7 @@ from .tags import INCLUDE_TAG
 class IncludeRouteFrame(NamedTuple):
     """One YAML include site on the route to a failed included source.
 
+    Field order supports positional construction and unpacking.
     Lines and columns are one-based. ``resolved_source`` is ``None`` when
     resolution failed before a canonical source identity was available.
     """

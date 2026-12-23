@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+import subprocess
+import sys
 from io import BytesIO, StringIO
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import BinaryIO, cast
 
 import pytest
 import yaml
@@ -21,7 +23,6 @@ from yaml_compose import (
     YamlConfigLoader,
     load_yaml_file,
 )
-from yaml_compose.formats import FormatDependencyError
 
 
 def test_registry_detects_jsonc_and_json5_suffixes(test_path: Path) -> None:
@@ -218,66 +219,32 @@ def test_json5_rejects_bom_and_invalid_utf8(test_path: Path) -> None:
         load_yaml_file(config)
 
 
-def test_json5_parser_import_is_lazy_for_yaml_json_jsonc_and_toml(
-    test_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import yaml_compose.formats as formats
-
-    config = test_path / "main.yaml"
-    (test_path / "base.json").write_text('{"value": 1}', encoding="utf-8")
-    (test_path / "base.jsonc").write_text('{/* comment */"value": 2}', encoding="utf-8")
-    (test_path / "base.toml").write_text("value = 3\n", encoding="utf-8")
-    (test_path / "base.json5").write_text("{value: 4}", encoding="utf-8")
-    config.write_text("value: plain_yaml\n", encoding="utf-8")
-    original = formats.importlib.import_module
-    calls: list[str] = []
-
-    def track(name: str) -> object:
-        if name == "json5":
-            calls.append(name)
-        return original(name)
-
-    monkeypatch.setattr(formats.importlib, "import_module", track)
-    assert load_yaml_file(config) == {"value": "plain_yaml"}
-    config.write_text(
-        "%LOADER YamlCompose\n---\njson: !include base.json\njsonc: !include base.jsonc\ntoml: !include base.toml\n",
-        encoding="utf-8",
-    )
-    assert load_yaml_file(config) == {"json": {"value": 1}, "jsonc": {"value": 2}, "toml": {"value": 3}}
-    assert calls == []
-
-    config.write_text("%LOADER YamlCompose\n---\nvalue: !include base.json5\n", encoding="utf-8")
-    assert load_yaml_file(config) == {"value": {"value": 4}}
-    assert calls == ["json5"]
-
-
-def test_missing_json5_dependency_is_marked_and_does_not_break_other_formats(
-    test_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import yaml_compose.formats as formats
-
-    config = test_path / "main.yaml"
+def test_missing_json5_dependency_only_disables_json5(test_path: Path) -> None:
+    # Simulate a base installation before the package is first imported.
     (test_path / "base.json").write_text('{"value": 1}', encoding="utf-8")
     (test_path / "base.json5").write_text("{value: 5}", encoding="utf-8")
-    config.write_text("%LOADER YamlCompose\n---\nvalue: !include base.json\n", encoding="utf-8")
-    original = formats.importlib.import_module
+    program = """
+import sys
+sys.modules['json5'] = None
+from pathlib import Path
+from yaml.constructor import ConstructorError
+from yaml_compose import load_yaml_file
+from yaml_compose.formats import FormatDependencyError
 
-    def unavailable(name: str) -> object:
-        if name == "json5":
-            raise ModuleNotFoundError("No module named 'json5'", name="json5")
-        return original(name)
-
-    monkeypatch.setattr(formats.importlib, "import_module", unavailable)
-    assert load_yaml_file(config) == {"value": {"value": 1}}
-    assert YamlConfigLoader().load_file(config) == {"value": {"value": 1}}
-
-    config.write_text("%LOADER YamlCompose\n---\nvalue: !include base.json5\n", encoding="utf-8")
-    with pytest.raises(
-        ConstructorError, match=r"cannot parse JSON5 include source.*optional 'json5' dependency"
-    ) as caught:
-        load_yaml_file(config)
-    assert isinstance(caught.value.__cause__, FormatDependencyError)
-    assert isinstance(caught.value.__cause__.__cause__, ModuleNotFoundError)
+config = Path(sys.argv[1])
+config.write_text("%LOADER YamlCompose\\n---\\nvalue: !include base.json\\n", encoding="utf-8")
+assert load_yaml_file(config) == {"value": {"value": 1}}
+config.write_text("%LOADER YamlCompose\\n---\\nvalue: !include base.json5\\n", encoding="utf-8")
+try:
+    load_yaml_file(config)
+except ConstructorError as error:
+    assert "optional 'json5' dependency" in str(error)
+    assert isinstance(error.__cause__, FormatDependencyError)
+    assert isinstance(error.__cause__.__cause__, ModuleNotFoundError)
+else:
+    raise AssertionError("JSON5 should require the extra")
+"""
+    subprocess.run([sys.executable, "-c", program, str(test_path / "main.yaml")], check=True)
 
 
 def test_custom_resolver_dispatches_using_resolved_jsonc_and_json5_suffixes(test_path: Path) -> None:
@@ -338,7 +305,7 @@ def test_jsonc_and_json5_share_allowed_roots_and_per_file_budgets(test_path: Pat
         def resolve(self, request: IncludeRequest) -> ResolvedInclude:
             return ResolvedInclude(FileSource(outside), self.open)
 
-        def open(self):
+        def open(self) -> BinaryIO:
             self.opened = True
             return outside.open("rb")
 

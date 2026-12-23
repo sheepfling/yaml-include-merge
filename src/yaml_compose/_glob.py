@@ -5,11 +5,17 @@ from __future__ import annotations
 import fnmatch
 import os
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from ._search import is_explicit_relative as _is_explicit_relative
-from ._search import search_locations as _search_locations
+from ._search import is_explicit_relative, search_locations
 from .resolver import FileRoot, FileSource, IncludeRequest, MemorySource
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _WalkState:
+    directory: Path
+    position: int
 
 
 def _has_magic(part: str) -> bool:
@@ -43,8 +49,8 @@ def _matches_at(
         return []
     if not base.is_dir():
         return []
-    pending = [(base, 0)]
-    seen: set[tuple[Path, int]] = set()
+    pending = [_WalkState(directory=base, position=0)]
+    seen: set[_WalkState] = set()
     matches: set[Path] = set()
 
     def add(path: Path) -> None:
@@ -61,18 +67,18 @@ def _matches_at(
                 raise ValueError("glob matches exceed the remaining maximum include count")
 
     while pending:
-        directory, position = pending.pop()
+        state = pending.pop()
         step()
-        state = (directory, position)
         if state in seen:
             continue
         seen.add(state)
-        directory = _confined(directory, roots)
+        directory = _confined(state.directory, roots)
+        position = state.position
         part = parts[position]
         last = position == len(parts) - 1
         recursive = part == "**"
         if recursive and not last:
-            pending.append((directory, position + 1))
+            pending.append(_WalkState(directory=directory, position=position + 1))
         names: list[str] = []
         with os.scandir(directory) as entries:
             for entry in entries:
@@ -94,7 +100,7 @@ def _matches_at(
                 except FileNotFoundError:
                     continue
                 if resolved.is_dir():
-                    pending.append((resolved, position if recursive else position + 1))
+                    pending.append(_WalkState(directory=resolved, position=position if recursive else position + 1))
     return sorted(matches, key=lambda path: path.as_posix())
 
 
@@ -129,12 +135,12 @@ def expand_include_glob(
         locations = (prefix,)
     else:
         local = request.including.path.parent if isinstance(request.including, FileSource) else None
-        if _is_explicit_relative(request.name):
+        if is_explicit_relative(request.name):
             if local is None:
                 raise ValueError("explicit relative globs require an including source")
             bases = (local,)
         else:
-            bases = _search_locations(local, search, request.include_search)
+            bases = search_locations(local, search, request.include_search)
         locations = tuple(base / prefix for base in bases)
     for location in locations:
         matches = _matches_at(location, remaining, roots, step, max_matches)

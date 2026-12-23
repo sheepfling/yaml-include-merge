@@ -13,8 +13,8 @@ Basenames and suffixes match case-insensitively; exact basename aliases are chec
 JSONC masks comments and then uses the same strict JSON parser as `.json`; duplicate
 keys, trailing commas, and non-finite values remain errors. Comment masking preserves line
 breaks and token boundaries. JSON5 is optional:
-install `yaml-compose[json5]` to enable it. Its parser loads lazily only when a `.json5` source
-is selected. TOML uses `tomllib` where available and the package's existing `tomli`
+install `yaml-compose[json5]` to enable it. Without the extra, selecting a `.json5` source raises a marked include error.
+TOML uses `tomllib` where available and the package's existing `tomli`
 dependency on Python 3.10. Unknown suffixes continue through YAML for compatibility.
 Selection uses the resolved source suffix; a resolver can instead set
 `ResolvedInclude.format_id` to select a registered adapter explicitly. An unknown explicit ID

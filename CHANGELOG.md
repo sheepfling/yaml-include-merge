@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+### Breaking changes
+
+- `IncludeLimits` is immutable. Replace field assignments with
+  `limits = dataclasses.replace(limits, max_include_files=100)` and pass the result to a new loader.
+- `IncludeText.lines` now returns a `LineRange` or `None`. Read `.start` and `.end` instead of indexing
+  the marker's bounds. Mapping inputs and the YAML representation remain supported.
+
+### Other changes
+
+- Required parsers load when importing `yaml_compose`. JSON5 remains optional.
+  Selecting JSON5 without its extra reports the error at the include site.
+- Construct `IncludeLoader` with `budget=IncludeLimits(...)` or omit it to use the active defaults.
+  Nested includes share counters for each load. The `budget` property returns the immutable profile.
+- Remove the unused private `_budget` keyword from `load_yaml_dispatch`. Use `include_limits`
+  to configure a load.
+- Use `LineRange(start=2, end=4)` with `IncludeText` for one-based, inclusive lines.
+  The marker rejects invalid ranges and unsupported text encodings at construction.
+- `Include` snapshots its sources. Invalid source forms, selector options and `IncludeRaw`
+  byte ranges now raise `ValueError` at construction.
+- Inspect `JsonPathLimitError.resource` and `.maximum` on the chained cause of a YAML
+  error to identify which JSONPath limit stopped selection.
+
 ## 0.1.2 (2026-12-22)
 
 Select data from included files, read and write multi-document YAML, and copy a

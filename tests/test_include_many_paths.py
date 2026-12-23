@@ -118,7 +118,7 @@ def test_many_jsonpath_preserves_each_result_list(monkeypatch: pytest.MonkeyPatc
         seen.append(value)
         return [value]
 
-    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
     (tmp_path / "one.json").write_text("[1, 2]", encoding="utf-8")
     (tmp_path / "two.json").write_text("3", encoding="utf-8")
     assert load_yaml_file(_main(tmp_path, _many(["one.json", "two.json"], json_path="$"))) == [[[1, 2]], [3]]

@@ -9,22 +9,47 @@ from __future__ import annotations
 
 import configparser
 import csv
-import importlib
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from copy import copy
 from dataclasses import dataclass
 from io import StringIO
-from typing import ClassVar, Final, Literal, NoReturn, Protocol, cast, get_args
+from typing import ClassVar, Final, Literal, NoReturn, Protocol, TypeAlias, get_args
 
-from ._compat import toml_parser_module as _toml_parser_module
+from ._compat import Self, tomllib
 from .resolver import IncludeSource
 
+try:
+    import json5
+except ModuleNotFoundError as exc:
+    if exc.name != "json5":
+        raise
+    json5 = None
+    _json5_error = exc
+
+__all__ = (
+    "CsvAdapter",
+    "DotenvAdapter",
+    "FormatAdapter",
+    "FormatCapability",
+    "FormatDependencyError",
+    "FormatDescriptor",
+    "FormatInput",
+    "FormatParseError",
+    "FormatRegistry",
+    "FormatSelection",
+    "IniAdapter",
+    "NdjsonAdapter",
+    "RecordFormatAdapter",
+    "UnknownFormatError",
+)
+
 _FORMAT_ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
-FormatCapability = Literal["document", "records", "table"]
+FormatCapability: TypeAlias = Literal["document", "records", "table"]
 _FORMAT_CAPABILITIES: tuple[str, ...] = get_args(FormatCapability)
-_YAML_FORMAT_ID: Final = "yaml"
+_YAML_FORMAT_ID: Final[str] = "yaml"
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,12 +140,6 @@ class UnknownFormatError(LookupError):
 
 
 @dataclass(frozen=True, slots=True)
-class _FormatRegistration:
-    descriptor: FormatDescriptor
-    adapter: FormatAdapter | RecordFormatAdapter | None
-
-
-@dataclass(frozen=True, slots=True)
 class FormatSelection:
     """Resolved format metadata and parser for one include source.
 
@@ -132,22 +151,7 @@ class FormatSelection:
     adapter: FormatAdapter | RecordFormatAdapter | None
 
 
-class _TomlParser(Protocol):
-    def loads(self, text: str, /) -> object: ...
-
-
-class _Json5Parser(Protocol):
-    def loads(
-        self,
-        text: str,
-        *,
-        strict: bool,
-        allow_duplicate_keys: bool,
-        consume_trailing: bool,
-    ) -> object: ...
-
-
-def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _unique_json_object(pairs: Iterable[tuple[str, object]]) -> dict[str, object]:
     """Construct a JSON object while rejecting duplicate keys."""
     result: dict[str, object] = {}
     for key, value in pairs:
@@ -179,12 +183,18 @@ def _parse_strict_json(text: str) -> object:
     )
 
 
-def _jsonc_location(text: str, offset: int) -> tuple[int, int]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Location:
+    line: int
+    column: int
+
+
+def _jsonc_location(text: str, offset: int) -> _Location:
     """Return one-based line and column for an offset with CR, LF, or CRLF."""
     prefix = text[:offset]
     line = prefix.count("\n") + prefix.count("\r") - prefix.count("\r\n") + 1
     last_break = max(prefix.rfind("\n"), prefix.rfind("\r"))
-    return line, offset - last_break
+    return _Location(line=line, column=offset - last_break)
 
 
 def _mask_jsonc_comments(text: str) -> str:
@@ -226,8 +236,8 @@ def _mask_jsonc_comments(text: str) -> str:
         if following == "*":
             end = text.find("*/", position + 2)
             if end < 0:
-                line, column = _jsonc_location(text, position)
-                raise FormatParseError(f"unterminated block comment at line {line}, column {column}")
+                location = _jsonc_location(text, position)
+                raise FormatParseError(f"unterminated block comment at line {location.line}, column {location.column}")
             end += 2
             comment = text[position:end]
             masked_comment = "".join(character if character in "\r\n" else " " for character in comment)
@@ -238,16 +248,6 @@ def _mask_jsonc_comments(text: str) -> str:
         position += 1
     chunks.append(text[chunk_start:])
     return "".join(chunks)
-
-
-def _toml_parser() -> _TomlParser:
-    """Use tomllib or the existing Python 3.10 tomli dependency lazily."""
-    try:
-        return cast(_TomlParser, _toml_parser_module())
-    except ModuleNotFoundError as exc:
-        if exc.name != "tomli":
-            raise
-        raise FormatDependencyError("TOML includes on Python before 3.11 require the tomli dependency") from exc
 
 
 class _StrictJsonAdapter:
@@ -280,18 +280,6 @@ class _JsoncAdapter:
             raise FormatParseError(str(exc)) from exc
 
 
-def _json5_parser() -> _Json5Parser:
-    """Load JSON5 support only when a JSON5 include is selected."""
-    try:
-        return cast(_Json5Parser, importlib.import_module("json5"))
-    except ModuleNotFoundError as exc:
-        if exc.name != "json5":
-            raise
-        raise FormatDependencyError(
-            "JSON5 includes require the optional 'json5' dependency; install yaml-compose[json5]"
-        ) from exc
-
-
 class _Json5Adapter:
     descriptor: ClassVar[FormatDescriptor] = FormatDescriptor("json5", (".json5",))
 
@@ -302,11 +290,12 @@ class _Json5Adapter:
             raise FormatParseError(f"include source {source.source_name} is not UTF-8 text") from exc
         if text.startswith("\ufeff"):
             raise FormatParseError("UTF-8 byte-order mark (BOM) is not supported")
+        if json5 is None:
+            raise FormatDependencyError(
+                "JSON5 includes require the optional 'json5' dependency; install yaml-compose[json5]"
+            ) from _json5_error
         try:
-            parser = _json5_parser()
-            return parser.loads(text, strict=True, allow_duplicate_keys=False, consume_trailing=True)
-        except FormatDependencyError:
-            raise
+            return json5.loads(text, strict=True, allow_duplicate_keys=False, consume_trailing=True)
         except (RecursionError, ValueError) as exc:
             raise FormatParseError(str(exc)) from exc
 
@@ -410,9 +399,7 @@ class _TomlAdapter:
         except UnicodeDecodeError as exc:
             raise FormatParseError(f"include source {source.source_name} is not UTF-8 text") from exc
         try:
-            return _toml_parser().loads(text)
-        except FormatDependencyError:
-            raise
+            return tomllib.loads(text)
         except (RecursionError, ValueError) as exc:
             raise FormatParseError(str(exc)) from exc
 
@@ -454,7 +441,13 @@ class IniAdapter:
 _DOTENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
-def _parse_dotenv_line(line: str, line_number: int) -> tuple[str, str] | None:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Assignment:
+    key: str
+    value: str
+
+
+def _parse_dotenv_line(line: str, line_number: int) -> _Assignment | None:
     """Parse the documented single-line dotenv subset without shell expansion."""
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
@@ -469,7 +462,7 @@ def _parse_dotenv_line(line: str, line_number: int) -> tuple[str, str] | None:
         raise FormatParseError(f"dotenv line {line_number}: invalid key {key!r}")
     value = raw_value.strip()
     if not value:
-        return key, ""
+        return _Assignment(key=key, value="")
     if value[0] in "'\"":
         quote = value[0]
         escaped = False
@@ -488,8 +481,8 @@ def _parse_dotenv_line(line: str, line_number: int) -> tuple[str, str] | None:
         trailing = value[closing + 1 :].strip()
         if trailing and not trailing.startswith("#"):
             raise FormatParseError(f"dotenv line {line_number}: unexpected text after quoted value")
-        return key, value[1:closing]
-    return key, value
+        return _Assignment(key=key, value=value[1:closing])
+    return _Assignment(key=key, value=value)
 
 
 class DotenvAdapter:
@@ -510,26 +503,26 @@ class DotenvAdapter:
             item = _parse_dotenv_line(line, line_number)
             if item is None:
                 continue
-            key, value = item
-            if key in result:
-                raise FormatParseError(f"dotenv line {line_number}: duplicate key {key!r}")
-            result[key] = value
+            if item.key in result:
+                raise FormatParseError(f"dotenv line {line_number}: duplicate key {item.key!r}")
+            result[item.key] = item.value
         return result
 
 
 class FormatRegistry:
-    """Mutable registry builder; loaders capture an independent frozen snapshot.
+    """Loaders capture an immutable view of the registered formats.
 
     A new registry contains the private YAML composition entry and the built-in
-    strict JSON, JSONC, JSON5, JSONL, NDJSON, CSV, TOML, INI, and dotenv adapters. JSON5 imports its
-    optional parser only when selected. Unknown suffixes continue to use YAML.
+    strict JSON, JSONC, JSON5, JSONL, NDJSON, CSV, TOML, INI, and dotenv adapters.
+    Selecting JSON5 without its optional parser raises ``FormatDependencyError``.
+    Unknown suffixes continue to use YAML.
     Adapter objects must be stateless; snapshots copy lookup maps, retain immutable
     descriptors, and share adapters. Explicit overrides may replace the same format ID only.
     """
 
     def __init__(self) -> None:
         """Create a mutable registry seeded with the built-in formats."""
-        self._formats: dict[str, _FormatRegistration] = {}
+        self._formats: dict[str, FormatSelection] = {}
         self._suffixes: dict[str, str] = {}
         self._filenames: dict[str, str] = {}
         self._frozen = False
@@ -546,7 +539,7 @@ class FormatRegistry:
 
     def _install_yaml(self) -> None:
         descriptor = FormatDescriptor(_YAML_FORMAT_ID, (".yaml", ".yml"))
-        self._formats[descriptor.format_id] = _FormatRegistration(descriptor, None)
+        self._formats[descriptor.format_id] = FormatSelection(descriptor=descriptor, adapter=None)
         for suffix in descriptor.suffixes:
             self._suffixes[suffix] = descriptor.format_id
 
@@ -608,7 +601,7 @@ class FormatRegistry:
             if owner is not None and owner != format_id:
                 raise ValueError(f"filename {filename!r} is already owned by format {owner!r}")
             filenames_by_name[filename] = format_id
-        formats[format_id] = _FormatRegistration(descriptor, adapter)
+        formats[format_id] = FormatSelection(descriptor=descriptor, adapter=adapter)
         self._formats = formats
         self._suffixes = suffix_owners
         self._filenames = filenames_by_name
@@ -663,31 +656,15 @@ class FormatRegistry:
                 self._suffixes.get(source.path.suffix.lower(), _YAML_FORMAT_ID),
             )
             registration = self._formats[selected_id]
-        return FormatSelection(registration.descriptor, registration.adapter)
+        return registration
 
-    def snapshot(self) -> FormatRegistry:
-        """Return an independent, read-only copy for one loader configuration."""
-        snapshot = object.__new__(FormatRegistry)
-        snapshot._formats = dict(self._formats)
-        snapshot._suffixes = dict(self._suffixes)
-        snapshot._filenames = dict(self._filenames)
+    def snapshot(self) -> Self:
+        """Freeze a mutable registry for a loader or reuse an existing frozen snapshot."""
+        if self._frozen:
+            return self
+        snapshot = copy(self)
+        snapshot._formats = self._formats.copy()
+        snapshot._suffixes = self._suffixes.copy()
+        snapshot._filenames = self._filenames.copy()
         snapshot._frozen = True
         return snapshot
-
-
-__all__ = (
-    "CsvAdapter",
-    "DotenvAdapter",
-    "FormatAdapter",
-    "FormatCapability",
-    "FormatDependencyError",
-    "FormatDescriptor",
-    "FormatInput",
-    "FormatParseError",
-    "FormatRegistry",
-    "FormatSelection",
-    "IniAdapter",
-    "NdjsonAdapter",
-    "RecordFormatAdapter",
-    "UnknownFormatError",
-)

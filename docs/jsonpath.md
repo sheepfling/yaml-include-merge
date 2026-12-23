@@ -64,8 +64,8 @@ and include that completed document with its own selector.
 implicit mapping merge: `<<<: !include {path: data.json, json_path: '$'}` is an error
 even with exactly one mapping match.
 Use JSON Pointer when one known mapping is needed for a merge. Invalid query syntax, wrong
-source types, missing dependencies, and exhausted limits are errors, never partial results.
-Errors identify the query and YAML mark and preserve a directly included source's include route.
+source types and exhausted limits are errors. Missing required dependencies fail at package import.
+Selection errors identify the query and YAML mark and preserve a directly included source's include route.
 
 ## Input domain
 
@@ -95,6 +95,10 @@ with repeated aliases can yield a large expanded query input, and selecting the 
 many times can yield a large result even when the source fits its byte budget.
 
 Use `include_limits` for file count, source bytes and include depth.
+The profile is immutable. To adjust one bound, pass
+`dataclasses.replace(limits, max_include_files=100)` to a new loader. Changing the process
+default affects future loaders. Existing loaders retain their profile and reset counters on each load.
+
 Use `jsonpath_limits` for query size, input size and depth, match count and result size.
 Exceeding a limit fails the selection without returning partial results.
 
@@ -119,6 +123,10 @@ loader = YamlConfigLoader(
     jsonpath_limits=JsonPathLimits(max_matches=1000),
 )
 ```
+
+When selection exceeds a limit, the YAML error has a `yaml_compose.JsonPathLimitError`
+as its `__cause__`. Its `resource` identifies the bound (for example, `"matches"`) and
+`maximum` gives the configured integer limit. Use `get_include_route(error)` for the include chain.
 
 ## Larger trusted configurations
 
