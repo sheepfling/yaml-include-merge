@@ -6,12 +6,12 @@ import importlib
 import sys
 from types import ModuleType
 
-__all__ = ("_TypeVar", "toml_parser_module")
+__all__ = ("TypeVar", "toml_parser_module")
 
 if sys.version_info >= (3, 13):
-    from typing import TypeVar as _TypeVar
+    from typing import TypeVar
 else:
-    from typing_extensions import TypeVar as _TypeVar
+    from typing_extensions import TypeVar
 
 
 def toml_parser_module() -> ModuleType:

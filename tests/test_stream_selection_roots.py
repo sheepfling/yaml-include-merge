@@ -53,7 +53,7 @@ def test_jsonpath_receives_one_complete_stream_list(
         calls.append((value, query))
         return [value]
 
-    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
     expected = [[documents]] if many else [documents]
     assert _load_stream(content, "$", many=many, recursive=recursive) == expected
     assert calls == [(documents, "$")]
@@ -134,7 +134,7 @@ def test_stream_slice_does_not_hide_late_parse_errors(monkeypatch: pytest.Monkey
     def select(value: object, query: str, limits: JsonPathLimits) -> list[object]:
         raise AssertionError("selection must follow complete stream validation")
 
-    monkeypatch.setattr("yaml_compose.loader._select_jsonpath", select)
+    monkeypatch.setattr("yaml_compose.loader.select_jsonpath", select)
     with pytest.raises(yaml.YAMLError):
         _load_stream("x: 0\n---\nx: 1\n---\nbroken: [\n", "$[:1]", many=many)
 

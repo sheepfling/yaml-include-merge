@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- Construct `IncludeLoader` with `budget=IncludeLimits(...)` or omit it to use the active defaults.
+  Nested includes share counters for each load. The `budget` property returns a settings snapshot.
+- Remove the unused private `_budget` keyword from `load_yaml_dispatch`. Use `include_limits`
+  to configure a load.
+
 ## 0.1.2 (2026-12-22)
 
 Select data from included files, read and write multi-document YAML, and copy a

@@ -46,7 +46,7 @@ def test_budget_hint_is_actionable_without_mislabeling_invalid_queries(
     def fail(value: object, query: str, limits: JsonPathLimits) -> list[object]:
         raise cause
 
-    monkeypatch.setattr(loader, "_select_jsonpath", fail)
+    monkeypatch.setattr(loader, "select_jsonpath", fail)
     root = MemoryRoot("budget-hints")
     with pytest.raises(yaml.YAMLError) as caught:
         loader.load_yaml_compose(

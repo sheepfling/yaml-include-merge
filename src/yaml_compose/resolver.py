@@ -16,12 +16,14 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Protocol
 from urllib.parse import urlsplit
 
-from ._paths import resolve_include_file as _resolve_include_file
-from ._search import DEFAULT_INCLUDE_SEARCH as _DEFAULT_INCLUDE_SEARCH
-from ._search import IncludeSearch
-from ._search import is_explicit_relative as _is_explicit_relative
-from ._search import search_locations as _search_locations
-from ._search import validate_include_search as _validate_include_search
+from ._paths import resolve_include_file
+from ._search import (
+    DEFAULT_INCLUDE_SEARCH,
+    IncludeSearch,
+    is_explicit_relative,
+    search_locations,
+    validate_include_search,
+)
 
 __all__ = (
     "FileRoot",
@@ -120,11 +122,11 @@ class IncludeRequest:
     including: IncludeSource | None
     search_paths: tuple[IncludeRoot, ...]
     allowed_roots: tuple[IncludeRoot, ...]
-    include_search: IncludeSearch = _DEFAULT_INCLUDE_SEARCH
+    include_search: IncludeSearch = DEFAULT_INCLUDE_SEARCH
 
     def __post_init__(self) -> None:
         """Reject unsupported lookup policies at the request boundary."""
-        _validate_include_search(self.include_search)
+        validate_include_search(self.include_search)
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,7 +212,7 @@ class FileSystemIncludeResolver(IncludeResolver):
             raise ValueError("filesystem resolver cannot use a non-filesystem search path")
 
         current_file = request.including.path if isinstance(request.including, FileSource) else None
-        path = _resolve_include_file(
+        path = resolve_include_file(
             request.name, current_file, search_paths, roots, include_search=request.include_search
         )
         return ResolvedInclude(FileSource(path), lambda: path.open("rb"))
@@ -268,12 +270,12 @@ class MemoryIncludeResolver(IncludeResolver):
             local = request.including.path.parent
         elif isinstance(request.including, FileSource):
             raise ValueError("memory resolver cannot resolve relative to a filesystem source")
-        if _is_explicit_relative(request.name):
+        if is_explicit_relative(request.name):
             if local is None:
                 raise ValueError("explicit relative includes require an including source")
             locations = (local,)
         else:
-            locations = _search_locations(local, (PurePosixPath("."),), request.include_search)
+            locations = search_locations(local, (PurePosixPath("."),), request.include_search)
         candidates = (location / requested for location in locations)
 
         key: str | None = None

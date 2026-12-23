@@ -17,7 +17,7 @@ from yaml import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.constructor import SafeConstructor
 from yaml.resolver import BaseResolver
 
-from ._selectors import validate_json_pointer as _validate_json_pointer
+from ._selectors import validate_json_pointer
 from .tags import INCLUDE_RAW_TAG, INCLUDE_TAG, INCLUDE_TEXT_TAG
 
 _OptionName = Literal[
@@ -116,7 +116,7 @@ def _json_selectors(options: dict[_OptionName, Node]) -> _JsonSelectors:
         raise ValueError("json_pointer and json_path are mutually exclusive")
     pointer = _string(options["json_pointer"], name="json_pointer", empty=True) if "json_pointer" in options else None
     if pointer is not None:
-        _validate_json_pointer(pointer)
+        validate_json_pointer(pointer)
     query = _string(options["json_path"], name="json_path") if "json_path" in options else None
     return _JsonSelectors(json_pointer=pointer, json_path=query)
 

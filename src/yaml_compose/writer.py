@@ -6,15 +6,12 @@ from os import PathLike
 from pathlib import Path
 from typing import Literal
 
+import yaml
 from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
-from yaml import dump as _yaml_dump
 from yaml.resolver import BaseResolver
 
-from ._include_specs import parse_include_spec as _parse_include_spec
-from ._include_specs import parse_many_include_spec as _parse_many_include_spec
-from ._writer_paths import WriterPathMode
-from ._writer_paths import WriterPaths as _WriterPaths
-from ._writer_paths import validate_writer_path as _validate_writer_path
+from ._include_specs import parse_include_spec, parse_many_include_spec
+from ._writer_paths import WriterPathMode, WriterPaths, validate_writer_path
 from .tags import (
     COMPOSE_LOADER_TAG,
     DEEP_MERGE_KEY,
@@ -50,7 +47,7 @@ class Include:
         if (self.path is None) == (self.sources is None):
             raise ValueError("Include requires exactly one of path or sources")
         if self.path is not None:
-            _validate_writer_path(self.path)
+            validate_writer_path(self.path)
         if isinstance(self.sources, str):
             raise ValueError("sources must be a sequence of entries, not a string")
 
@@ -63,7 +60,7 @@ class IncludeTable:
 
     def __post_init__(self) -> None:
         """Require a local path."""
-        _validate_writer_path(self.path)
+        validate_writer_path(self.path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +74,7 @@ class IncludeText:
 
     def __post_init__(self) -> None:
         """Require a local path."""
-        _validate_writer_path(self.path)
+        validate_writer_path(self.path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +88,13 @@ class IncludeRaw:
 
     def __post_init__(self) -> None:
         """Require a local path."""
-        _validate_writer_path(self.path)
+        validate_writer_path(self.path)
 
 
 class _ComposeDumper(SafeDumper):
     """Keep the include representers local to the compose writer."""
 
-    paths: _WriterPaths
+    paths: WriterPaths
 
     def serialize_node(self, node: Node, parent: Node | None, index: object) -> None:
         """Restrict DeepMerge to mapping keys before writing the destination."""
@@ -118,7 +115,7 @@ def _can_supply_mapping(node: Node) -> bool:
         return True
     if not isinstance(node, MappingNode) or any(key.value == "sources" for key, _ in node.value):
         return False
-    spec = _parse_include_spec(node, tag=INCLUDE_TAG)
+    spec = parse_include_spec(node, tag=INCLUDE_TAG)
     return spec.json_path is None and (not spec.all_documents or bool(spec.json_pointer))
 
 
@@ -138,10 +135,10 @@ def _represent_options(dumper: _ComposeDumper, tag: str, path: str | None, **opt
     # Validate the exact nodes that will be emitted with the reader's inert grammar.
     node: MappingNode = dumper.represent_mapping(tag, fields)
     if "sources" in fields:
-        for source in _parse_many_include_spec(node).sources:
+        for source in parse_many_include_spec(node).sources:
             source.node.value = dumper.paths.render(source.path, glob=source.glob)
     else:
-        _parse_include_spec(node, tag=tag)
+        parse_include_spec(node, tag=tag)
     return node
 
 
@@ -214,13 +211,13 @@ def dump_all(
     destination = Path(path).absolute()
 
     class ManifestDumper(_ComposeDumper):
-        paths = _WriterPaths.for_output(path_mode, destination, source_root)
+        paths = WriterPaths.for_output(path_mode, destination, source_root)
 
     # Finish serialization before opening the destination, even for a failing iterator.
     parts: list[str] = []
     for document in documents:
         parts.append("---\n")
-        parts.append(_yaml_dump(document, Dumper=ManifestDumper, sort_keys=False, allow_unicode=True))
+        parts.append(yaml.dump(document, Dumper=ManifestDumper, sort_keys=False, allow_unicode=True))
     with destination.open("w", encoding="utf-8", newline="\n") as stream:
         if parts:
             stream.write(f"%{LOADER_DIRECTIVE} {COMPOSE_LOADER_TAG}\n")

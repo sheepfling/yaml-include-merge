@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from io import StringIO
 from typing import ClassVar, Final, Literal, NoReturn, Protocol, cast, get_args
 
-from ._compat import toml_parser_module as _toml_parser_module
+from ._compat import toml_parser_module
 from .resolver import IncludeSource
 
 _FORMAT_ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
@@ -243,7 +243,7 @@ def _mask_jsonc_comments(text: str) -> str:
 def _toml_parser() -> _TomlParser:
     """Use tomllib or the existing Python 3.10 tomli dependency lazily."""
     try:
-        return cast(_TomlParser, _toml_parser_module())
+        return cast(_TomlParser, toml_parser_module())
     except ModuleNotFoundError as exc:
         if exc.name != "tomli":
             raise
