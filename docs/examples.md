@@ -23,21 +23,19 @@ includes, deep overrides, deletion, and list spreading. The standalone
 [deep](../examples/deep_merge.yaml),
 [priority](../examples/merge_precedence.yaml), and
 [replacement](../examples/replace_mapping.yaml) examples isolate those rules.
-Their exact outputs and the README's labeled YAML sources are checked in
-`tests/test_examples.py`.
+The example tests check the resolved values, and the script tests run the README snippets.
 
 ## Select values with object options
 
 The complete [selection showcase](../examples/include_selection/main.yaml) includes
-[all input files](../examples/include_selection/). From a checkout containing this feature, install and run:
+[all input files](../examples/include_selection/). From a source checkout, run:
 
 ```shell
 python -m pip install .
 python examples/include_selection.py
 ```
 
-These object options require a version containing structured include selection; older releases
-cannot load them. Scalar filenames keep their existing literal-path behavior.
+Object options require yaml-compose 0.1.2 or later. Scalar filenames keep their existing literal-path behavior.
 The [runner](../examples/include_selection.py) finds its fixtures relative to its own
 file, so it also works when launched by absolute path from another directory.
 

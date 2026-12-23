@@ -89,7 +89,7 @@ def test_simple_runner_loads_all_the_documented_examples(
 def test_readme_and_examples_index_link_to_their_tests(repo_root: Path, examples_path: Path) -> None:
     readme = (repo_root / "README.md").read_text(encoding="utf-8")
     examples = (examples_path / "README.md").read_text(encoding="utf-8")
-    assert "[examples index](examples/README.md)" in readme
+    assert "[examples index](https://github.com/sheepfling/yaml-include-merge/blob/main/examples/README.md)" in readme
     assert "tests/test_examples.py" in readme
     assert "../tests/test_examples.py" in examples
     assert "../tests/test_semantics.py" in examples

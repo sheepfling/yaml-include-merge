@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,8 @@ def test_cookbook_script(script: Path, repo_root: Path, tmp_path: Path) -> None:
         assert ast.literal_eval(output) == {
             "people": [["name", "note"], ["Ada", "likes, commas"], ["Grace", "first line\nsecond line"]]
         }
+    elif script.stem == "select_lines":
+        assert ast.literal_eval(output) == {"colors": "Red\nBlue\n"}
     elif script.stem == "write_manifest":
         assert "!deep-merge '<<<': !include 'defaults.yaml'" in output
         assert output.endswith("Resolved: {'service': {'host': 'localhost', 'port': 443}}")
@@ -52,3 +55,33 @@ def test_cookbook_script(script: Path, repo_root: Path, tmp_path: Path) -> None:
         assert output.count("main.yaml:3:10 -> service.yaml") == 2
         assert "service.yaml:3:7 -> missing.yaml" in output
         assert "service.yaml:3:7 -> settings.json" in output
+
+
+def test_readme_quickstarts(repo_root: Path, tmp_path: Path) -> None:
+    """Run the published snippets and compare their output with the adjacent comments."""
+    readme = (repo_root / "README.md").read_text(encoding="utf-8")
+    generated, handwritten, stream, bundle = re.findall(r"```python\n(.*?)```", readme, re.DOTALL)
+
+    def run(code: str, directory: Path) -> None:
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=directory,
+            env=dict(os.environ, PYTHONPATH=str(repo_root / "src")),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        assert result.stdout.splitlines() == re.findall(r"^# (.+)$", code, re.MULTILINE)
+
+    run(generated, tmp_path)
+    run(bundle, tmp_path)
+    site = tmp_path / "handwritten"
+    site.mkdir()
+    for name, content in re.findall(r"```yaml\n# ([\w.]+)\n(.*?)```", readme, re.DOTALL):
+        fixture = repo_root / "examples" / "quickstart" / name
+        assert content == fixture.read_text(encoding="utf-8")
+        (site / name).write_text(content, encoding="utf-8")
+    run(handwritten, site)
+    run(bundle, site)
+    run(stream, tmp_path)
