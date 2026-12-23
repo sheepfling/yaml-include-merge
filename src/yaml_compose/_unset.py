@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Final, cast
 
 
 class UnsetType:
@@ -20,4 +20,4 @@ class UnsetType:
         return "UNSET"
 
 
-UNSET: UnsetType = UnsetType()
+UNSET: Final[UnsetType] = UnsetType()

@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable, Mapping, MutableSet
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from typing import TypeAlias, cast
+from typing import Final, TypeAlias, cast
 
 import yaml
 from yaml.constructor import ConstructorError
@@ -24,7 +24,8 @@ YamlDict: TypeAlias = dict[Hashable, object]
 YamlType: TypeAlias = (
     YamlDict | list[object] | str | int | float | bool | bytes | date | datetime | time | set[Hashable] | None
 )
-DELETE = object()
+# Identity distinguishes an overlay deletion from any YAML value, including null.
+DELETE: Final[object] = object()
 
 
 class YamlIncludeError(yaml.YAMLError, ValueError):

@@ -14,7 +14,18 @@ import pytest
 from yaml.constructor import ConstructorError
 
 import yaml_compose
-from yaml_compose import IncludeLimits, IncludeLoader, MemoryIncludeResolver, MemoryRoot, load_yaml_dispatch
+from yaml_compose import (
+    DocumentMode,
+    Include,
+    IncludeBudget,
+    IncludeLimits,
+    IncludeLoader,
+    MemoryIncludeResolver,
+    MemoryRoot,
+    YamlDict,
+    YamlType,
+    load_yaml_dispatch,
+)
 
 _PACKAGE = Path(yaml_compose.__file__).parent
 _PUBLIC = [*sorted(_PACKAGE.glob("[a-z]*.py")), _PACKAGE / "__init__.py"]
@@ -98,9 +109,32 @@ def test_public_types_have_supported_imports() -> None:
                 assert id(cls) in exports, (value, cls)
 
 
+def test_public_reexports_preserve_identity() -> None:
+    for path in _PUBLIC:
+        if path.stem == "__init__":
+            continue
+        module = importlib.import_module(f"yaml_compose.{path.stem}")
+        for name in set(module.__all__).intersection(yaml_compose.__all__):
+            assert getattr(module, name) is getattr(yaml_compose, name), (module, name)
+
+
 def test_public_loader_signatures() -> None:
     assert "_budget" not in inspect.signature(load_yaml_dispatch).parameters
-    assert get_type_hints(IncludeLoader.construct_mapping)["return"] == dict[Hashable, object]
+    assert inspect.get_annotations(IncludeLoader.construct_mapping, eval_str=True)["return"] is YamlDict
+    assert YamlDict == dict[Hashable, object]
+    assert YamlDict in get_args(YamlType)
+    assert get_type_hints(IncludeLoader)["budget"] is IncludeBudget
+    assert get_type_hints(IncludeLoader.__init__)["budget"] == IncludeBudget | None
+    assert get_type_hints(Include)["documents"] == DocumentMode | None
+
+
+def test_budget_identity_and_default_isolation() -> None:
+    first = IncludeBudget()
+    second = IncludeBudget()
+    assert first is not second
+    assert first.limits is second.limits
+    first.include_files += 1
+    assert second.include_files == 0
 
 
 def test_include_loader_default_budget() -> None:
@@ -108,7 +142,7 @@ def test_include_loader_default_budget() -> None:
         StringIO("key: 1"), current_file=None, search_paths=(), allowed_roots=(), recursive_dispatch=True, load_stack=()
     )
     try:
-        assert loader.budget is yaml_compose.get_default_include_limits()
+        assert loader.budget.limits is yaml_compose.get_default_include_limits()
         assert loader.get_single_data() == {"key": 1}
     finally:
         loader.dispose()  # pyright: ignore[reportUnknownMemberType]
@@ -118,6 +152,7 @@ def test_include_loader_reuses_limits_and_shares_nested_counts() -> None:
     root = MemoryRoot("public")
     resolver = MemoryIncludeResolver(root, {"a.yaml": "!include b.yaml", "b.yaml": "ok"})
     limits = IncludeLimits(max_include_files=1)
+    budget = IncludeBudget(limits=limits)
     loader = IncludeLoader(
         StringIO("!include a.yaml"),
         current_file=None,
@@ -126,11 +161,15 @@ def test_include_loader_reuses_limits_and_shares_nested_counts() -> None:
         recursive_dispatch=True,
         load_stack=(),
         include_resolver=resolver,
-        budget=limits,
+        budget=budget,
     )
     try:
-        assert loader.budget is limits
+        assert loader.budget is budget
+        assert budget.limits is limits
         with pytest.raises(ConstructorError, match="maximum include count"):
             loader.get_single_data()
+        assert budget.include_files == 1
+        assert budget.include_bytes == len(b"!include b.yaml")
+        assert budget.current_depth == 0
     finally:
         loader.dispose()  # pyright: ignore[reportUnknownMemberType]

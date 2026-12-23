@@ -10,8 +10,12 @@ from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
+from typing import Final
 
 from scripts import repository_root
+
+_RELEASE_TAG_ENV: Final[str] = "RELEASE_TAG"
+_SCM_VERSION_ENV: Final[str] = "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_YAML_COMPOSE"
 
 
 class ReleaseError(RuntimeError):
@@ -26,14 +30,13 @@ def project_version() -> str:
         raise ReleaseError("install the project before building its distributions") from error
 
 
-def verify_tag(tag: str | None = None) -> None:
-    """Require the supplied tag or RELEASE_TAG to match the installed version."""
-    release_tag = tag or os.environ.get("RELEASE_TAG")
-    if not release_tag:
-        raise ReleaseError("RELEASE_TAG is required for a release build")
+def verify_tag(tag: str | None) -> None:
+    """Require the supplied release tag to match the installed version."""
+    if not tag:
+        raise ReleaseError(f"{_RELEASE_TAG_ENV} is required for a release build")
     version = project_version()
-    if release_tag.removeprefix("v") != version:
-        raise ReleaseError(f"release tag {release_tag!r} does not match project version {version!r}")
+    if tag.removeprefix("v") != version:
+        raise ReleaseError(f"release tag {tag!r} does not match project version {version!r}")
 
 
 def build_distributions(*, root: Path, output: Path) -> tuple[Path, ...]:
@@ -50,7 +53,7 @@ def build_distributions(*, root: Path, output: Path) -> tuple[Path, ...]:
         if artifact.is_file() or artifact.is_symlink():
             artifact.unlink()
     environment = os.environ.copy()
-    environment["SETUPTOOLS_SCM_PRETEND_VERSION_FOR_YAML_COMPOSE"] = project_version()
+    environment[_SCM_VERSION_ENV] = project_version()
     command = [sys.executable, "-m", "build", "--outdir", str(output)]
     result = subprocess.run(command, cwd=root, env=environment, check=False)
     if result.returncode:
@@ -67,7 +70,7 @@ def build_distributions(*, root: Path, output: Path) -> tuple[Path, ...]:
     return distributions
 
 
-def build_release(*, output: Path, tag: str | None = None) -> tuple[Path, ...]:
+def build_release(*, output: Path, tag: str | None) -> tuple[Path, ...]:
     """Verify the release tag, then build and validate its distributions."""
     verify_tag(tag)
     return build_distributions(root=repository_root(), output=output)
@@ -81,7 +84,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     build.add_argument("--output", type=Path, default=Path("dist"))
     args = parser.parse_args(argv)
     try:
-        build_release(output=args.output)
+        build_release(output=args.output, tag=os.environ.get(_RELEASE_TAG_ENV))
     except (OSError, ReleaseError) as error:
         print(f"release: error: {error}", file=sys.stderr)
         return 1

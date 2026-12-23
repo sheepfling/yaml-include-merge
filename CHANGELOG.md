@@ -13,8 +13,9 @@
 
 - Required parsers load when importing `yaml_compose`. JSON5 remains optional.
   Selecting JSON5 without its extra reports the error at the include site.
-- Construct `IncludeLoader` with `budget=IncludeLimits(...)` or omit it to use the active defaults.
-  Nested includes share counters for each load. The `budget` property returns the immutable profile.
+- Pass `budget=IncludeBudget(limits=profile)` to `IncludeLoader` or omit it for a fresh budget.
+  Nested includes share its counters. Read the immutable profile through `loader.budget.limits`.
+- Import `DocumentMode` and `YamlDict` from `yaml_compose` for document selection and YAML mappings.
 - Remove the unused private `_budget` keyword from `load_yaml_dispatch`. Use `include_limits`
   to configure a load.
 - Use `LineRange(start=2, end=4)` with `IncludeText` for one-based, inclusive lines.

@@ -8,6 +8,7 @@ from typing import Protocol, TypeVar, cast
 from yaml import FullLoader, Loader, MappingNode, Node, SafeLoader, ScalarNode, SequenceNode, UnsafeLoader
 from yaml.constructor import ConstructorError
 
+from ._overlays import YamlDict
 from .tags import (
     DEEP_MERGE_TAG,
     DELETE_TAG,
@@ -87,7 +88,7 @@ class UniqueKeySafeLoader(SafeLoader):
             node.value[:0] = inherited
 
     # opaque-boundary: PyYAML mappings can contain arbitrary hashable keys and values.
-    def construct_mapping(self, node: MappingNode, deep: bool = False) -> dict[Hashable, object]:
+    def construct_mapping(self, node: MappingNode, deep: bool = False) -> YamlDict:
         """Construct a mapping after checking its explicit keys."""
         seen: set[Hashable] = set()
         for key_node, _ in node.value:
