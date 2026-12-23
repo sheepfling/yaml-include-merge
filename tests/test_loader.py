@@ -542,7 +542,8 @@ class TestLoader:
         try:
             configured = IncludeLimits(max_include_files=0)
             set_default_include_limits(configured)
-            assert get_default_include_limits() == configured
+            assert get_default_include_limits() is configured
+            assert existing_loader.include_limits is original
             assert YamlConfigLoader().max_include_files == 0
             with pytest.raises(yaml.YAMLError, match="maximum include count"):
                 load_yaml_file(config)

@@ -66,9 +66,10 @@ dump(
 )
 ```
 
-In 0.1.3, `IncludeText` checks the encoding and line bounds at construction.
+`IncludeText` checks the encoding and line bounds at construction.
 You can omit either bound. Existing calls such as `lines={"start": 2}` still work.
-The marker copies those bounds into an immutable `LineRange`.
+Read the immutable bounds through `marker.lines.start` and `marker.lines.end` when `marker.lines`
+is present. `LineRange()` selects the entire text and writes `lines: {}`.
 
 The writer validates option structure before opening the destination. The loader resolves
 references and evaluates queries at read time. Loading returns resolved data, so dumping that

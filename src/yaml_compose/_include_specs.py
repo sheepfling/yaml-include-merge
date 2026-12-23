@@ -10,9 +10,10 @@ the dataclasses below represent its already-validated normalized output.
 from __future__ import annotations
 
 import codecs
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from io import BytesIO, StringIO, TextIOWrapper
+from itertools import islice
 from typing import Literal, TypeAlias, get_args
 
 from yaml import MappingNode, Node, ScalarNode, SequenceNode
@@ -41,8 +42,8 @@ _DOCUMENT_MODES: tuple[str, ...] = get_args(_DocumentMode)
 _SELECTOR_OPTIONS: frozenset[_OptionName] = frozenset(("json_pointer", "json_path"))
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class LineRange(Mapping[str, int]):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LineRange:
     """One-based inclusive text range. Omit either bound to read to that edge."""
 
     start: int | None = None
@@ -56,29 +57,13 @@ class LineRange(Mapping[str, int]):
         if self.end is not None and self.start is not None and self.end < self.start:
             raise ValueError("lines.end must be greater than or equal to lines.start")
 
-    def __iter__(self) -> Iterator[str]:
-        """Preserve the supplied keys for mapping consumers and YAML output."""
-        if self.start is not None:
-            yield "start"
-        if self.end is not None:
-            yield "end"
-
-    def __len__(self) -> int:
-        """Count explicit bounds."""
-        return int(self.start is not None) + int(self.end is not None)
-
-    def __getitem__(self, key: str) -> int:
-        """Return an explicitly supplied bound."""
-        if key == "start" and self.start is not None:
-            return self.start
-        if key == "end" and self.end is not None:
-            return self.end
-        raise KeyError(key)
-
     def select(self, text: str) -> str:
         """Select physical lines while retaining CR, LF and CRLF terminators."""
+        # Clip arbitrary Python integers to a safe upper bound for islice.
+        start = 0 if self.start is None else min(self.start - 1, len(text))
+        stop = None if self.end is None else min(self.end, len(text))
         with StringIO(text, newline="") as stream:
-            return "".join(stream.readlines()[(self.start or 1) - 1 : self.end])
+            return "".join(islice(stream, start, stop))
 
 
 def validate_text_encoding(encoding: object) -> None:

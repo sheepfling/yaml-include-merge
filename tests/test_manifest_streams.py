@@ -1,6 +1,7 @@
 """Round trips between the manifest writer and both document modes."""
 
 from collections.abc import Callable, Iterator
+from copy import deepcopy
 from dataclasses import FrozenInstanceError
 from io import StringIO
 from pathlib import Path
@@ -131,6 +132,7 @@ def test_sources_are_snapshots(tmp_path: Path) -> None:
     pattern["glob"] = "*.yaml"
     sources.clear()
     assert marker.sources == ({"glob": "*.json"},)
+    assert deepcopy(marker) == marker
     destination = tmp_path / "main.yaml"
     dump(marker, destination)
     assert "*.json" in destination.read_text(encoding="utf-8")
@@ -177,7 +179,7 @@ def test_text_marker_freezes_legacy_input(tmp_path: Path) -> None:
     bounds = {"start": 2, "end": 3}
     marker = IncludeText("notes", lines=bounds)
     bounds["start"] = 4
-    assert marker.lines == {"start": 2, "end": 3}
+    assert marker.lines == LineRange(start=2, end=3)
     assert marker.lines is not None
     assert marker.lines.start == 2
     assert marker == IncludeText("notes", lines=LineRange(start=2, end=3))
@@ -191,9 +193,27 @@ def test_text_marker_freezes_legacy_input(tmp_path: Path) -> None:
     assert load_yaml_file_all(manifest) == ["two\rthree\n", "one\r\n", "four"]
 
 
-def test_line_range_preserves_omitted_bounds() -> None:
-    assert dict(LineRange()) == {}
-    assert dict(LineRange(start=1)) == {"start": 1}
-    assert dict(LineRange(end=2)) == {"end": 2}
-    with pytest.raises(KeyError):
-        _ = LineRange()["start"]
+def test_line_range_value_semantics() -> None:
+    entire = LineRange()
+    assert entire
+    assert len({entire, LineRange(), LineRange(start=1)}) == 2
+    assert entire != {}
+    text = "a\u2028b\r\nc\rd\n"
+    assert entire.select(text) == text
+    assert LineRange(end=1).select(text) == "a\u2028b\r\n"
+    assert LineRange(start=10**100).select(text) == ""
+    assert LineRange(end=10**100).select(text) == text
+
+
+@pytest.mark.parametrize(
+    ("bounds", "expected"),
+    [(LineRange(), {}), (LineRange(start=1), {"start": 1}), (LineRange(end=2), {"end": 2})],
+)
+def test_writer_preserves_omitted_bounds(tmp_path: Path, bounds: LineRange, expected: dict[str, int]) -> None:
+    marker = IncludeText("notes", lines=bounds)
+    assert marker.lines is bounds
+    path = tmp_path / "manifest.yaml"
+    dump(marker, path)
+    text = path.read_text(encoding="utf-8")
+    assert "!include-text" in text
+    assert yaml.safe_load(text.replace("!include-text", "")) == {"path": "notes", "lines": expected}

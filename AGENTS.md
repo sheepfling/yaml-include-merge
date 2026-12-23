@@ -35,6 +35,18 @@ Apply these rules to implementation and review. Check the full affected public c
 - Preserve structured diagnostics and chained causes. Keep diagnostic data stable and standard exception behavior intact.
 - Prefer straightforward native code. Avoid redundant wrappers, aliases, validation and boilerplate.
 
+## Value semantics and copying
+
+- Model domain behavior independently of storage. Implement collection operations only when indexing,
+  iteration, length and truthiness have domain meaning. Prefer generated equality and consistent hashing.
+  Justify custom or cross-type equality. Frozen fields can still contain mutable or unhashable data.
+- Convert to explicitly typed records at serialization boundaries. Keep legacy input adapters isolated.
+  Prefer lazy iteration when it preserves the required behavior.
+- Reuse immutable objects. Copy only for independent identity, mutable state isolation or documented snapshots.
+  Preserve dynamic types unless intentionally converting. Use `dataclasses.replace` for changed dataclasses
+  and `model_copy` where its validation and copying behavior fits. Check whether nested state is shared.
+  Keep serialization tools such as `asdict` and `model_dump` out of copying and reconstruction.
+
 ## Before review
 
 Run `python -m scripts.ci` with development dependencies installed. Cover public imports, annotations,

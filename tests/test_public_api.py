@@ -102,13 +102,13 @@ def test_include_loader_default_budget() -> None:
         StringIO("key: 1"), current_file=None, search_paths=(), allowed_roots=(), recursive_dispatch=True, load_stack=()
     )
     try:
-        assert loader.budget == yaml_compose.get_default_include_limits()
+        assert loader.budget is yaml_compose.get_default_include_limits()
         assert loader.get_single_data() == {"key": 1}
     finally:
         loader.dispose()  # pyright: ignore[reportUnknownMemberType]
 
 
-def test_include_loader_snapshots_limits_and_shares_nested_counts() -> None:
+def test_include_loader_reuses_limits_and_shares_nested_counts() -> None:
     root = MemoryRoot("public")
     resolver = MemoryIncludeResolver(root, {"a.yaml": "!include b.yaml", "b.yaml": "ok"})
     limits = IncludeLimits(max_include_files=1)
@@ -123,7 +123,7 @@ def test_include_loader_snapshots_limits_and_shares_nested_counts() -> None:
         budget=limits,
     )
     try:
-        limits.max_include_files = 2
+        assert loader.budget is limits
         with pytest.raises(ConstructorError, match="maximum include count"):
             loader.get_single_data()
     finally:

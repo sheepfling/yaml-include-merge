@@ -1,14 +1,22 @@
 # Changelog
 
-## 0.1.3 (2026-12-23)
+## 0.2.0 (unreleased)
+
+### Breaking changes
+
+- `IncludeLimits` is immutable. Replace field assignments with
+  `limits = dataclasses.replace(limits, max_include_files=100)` and pass the result to a new loader.
+- `IncludeText.lines` now returns a `LineRange` or `None`. Read `.start` and `.end` instead of indexing
+  the marker's bounds. Mapping inputs and the YAML representation remain supported.
+
+### Other changes
 
 - Construct `IncludeLoader` with `budget=IncludeLimits(...)` or omit it to use the active defaults.
-  Nested includes share counters for each load. The `budget` property returns a settings snapshot.
+  Nested includes share counters for each load. The `budget` property returns the immutable profile.
 - Remove the unused private `_budget` keyword from `load_yaml_dispatch`. Use `include_limits`
   to configure a load.
 - Use `LineRange(start=2, end=4)` with `IncludeText` for one-based, inclusive lines.
-  Existing mappings still work. The marker snapshots the bounds and rejects invalid ranges
-  and unsupported text encodings at construction, before `dump`.
+  The marker rejects invalid ranges and unsupported text encodings at construction.
 - `Include` snapshots its sources. Invalid source forms, selector options and `IncludeRaw`
   byte ranges now raise `ValueError` at construction.
 - Inspect `JsonPathLimitError.resource` and `.maximum` on the chained cause of a YAML

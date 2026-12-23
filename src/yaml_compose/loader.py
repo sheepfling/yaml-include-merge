@@ -129,33 +129,29 @@ class _StreamIdentity(NamedTuple):
 
 
 @dataclass(slots=True)
-class _IncludeBudget(IncludeLimits):
+class _IncludeBudget:
     """Per-load counters shared only by the documents and nested reads of one load."""
 
+    limits: IncludeLimits
     glob_steps: int = 0
     include_files: int = 0
     include_bytes: int = 0
     current_depth: int = 0
     capture: BundleTree | None = None
 
-    @classmethod
-    def start(cls, limits: IncludeLimits, depth: int, capture: BundleTree | None = None) -> _IncludeBudget:
-        """Snapshot the public settings before counting reads."""
-        return cls(
-            max_include_depth=limits.max_include_depth,
-            max_include_files=limits.max_include_files,
-            max_file_bytes=limits.max_file_bytes,
-            max_total_include_bytes=limits.max_total_include_bytes,
-            max_glob_steps=limits.max_glob_steps,
-            current_depth=max(0, depth),
-            capture=capture,
-        )
-
 
 class _NamedStringIO(StringIO):
     def __init__(self, text: str, name: str) -> None:
         super().__init__(text)
         self.name = name
+
+
+class _ComposedStream(_NamedStringIO):
+    """Carry one load's shared traversal state through PyYAML's stream interface."""
+
+    def __init__(self, text: str, name: str, budget: _IncludeBudget) -> None:
+        super().__init__(text, name)
+        self.budget: _IncludeBudget = budget
 
 
 def _read_text_input(stream: TextIO) -> object:
@@ -376,17 +372,17 @@ class IncludeLoader(SafeLoader):
         self.include_resolver = include_resolver or FileSystemIncludeResolver()
         self.source = source or (FileSource(current_file) if current_file is not None else None)
 
-        if isinstance(budget, _IncludeBudget):
-            self._budget = budget
+        if isinstance(stream, _ComposedStream):
+            self._budget = stream.budget
         else:
             limits = resolve_include_limits(UNSET, UNSET, UNSET, UNSET, include_limits=budget)
             depth = len(self.load_stack) - int(self.source in self.load_stack)
-            self._budget = _IncludeBudget.start(limits, depth)
+            self._budget = _IncludeBudget(limits, current_depth=depth)
 
     @property
     def budget(self) -> IncludeLimits:
-        """Return a snapshot of the active limits without sharing the counters."""
-        return resolve_include_limits(UNSET, UNSET, UNSET, UNSET, include_limits=self._budget)
+        """Return the immutable settings shared by this load and its nested reads."""
+        return self._budget.limits
 
     def construct_document(self, node: Node) -> object:
         """Retain document syntax for a portable copy only when requested."""
@@ -419,7 +415,7 @@ class IncludeLoader(SafeLoader):
 
             def step() -> None:
                 self._budget.glob_steps += 1
-                maximum = self._budget.max_glob_steps
+                maximum = self.budget.max_glob_steps
                 if maximum is not None and self._budget.glob_steps > maximum:
                     raise ValueError(
                         "maximum glob traversal steps exceeded; "
@@ -436,8 +432,8 @@ class IncludeLoader(SafeLoader):
                 if source.glob:
                     remaining = (
                         None
-                        if self._budget.max_include_files is None
-                        else max(0, self._budget.max_include_files - self._budget.include_files)
+                        if self.budget.max_include_files is None
+                        else max(0, self.budget.max_include_files - self._budget.include_files)
                     )
                     matches = expand_include_glob(
                         IncludeRequest(
@@ -711,22 +707,22 @@ class IncludeLoader(SafeLoader):
                     tag=tag,
                 )
             if (
-                self._budget.max_include_depth is not None
-                and self._budget.current_depth >= self._budget.max_include_depth
+                self.budget.max_include_depth is not None
+                and self._budget.current_depth >= self.budget.max_include_depth
             ):
                 include_error(
                     node,
-                    f"maximum include depth ({self._budget.max_include_depth}) exceeded",
+                    f"maximum include depth ({self.budget.max_include_depth}) exceeded",
                     tag=tag,
                 )
 
             if (
-                self._budget.max_include_files is not None
-                and self._budget.include_files + 1 > self._budget.max_include_files
+                self.budget.max_include_files is not None
+                and self._budget.include_files + 1 > self.budget.max_include_files
             ):
                 include_error(
                     node,
-                    f"maximum include count ({self._budget.max_include_files}) exceeded",
+                    f"maximum include count ({self.budget.max_include_files}) exceeded",
                     tag=tag,
                 )
 
@@ -757,33 +753,33 @@ class IncludeLoader(SafeLoader):
         """Read and charge one source against the shared byte/file budgets."""
         remaining_bytes = (
             None
-            if self._budget.max_total_include_bytes is None
-            else self._budget.max_total_include_bytes - self._budget.include_bytes
+            if self.budget.max_total_include_bytes is None
+            else self.budget.max_total_include_bytes - self._budget.include_bytes
         )
         if remaining_bytes is not None and remaining_bytes < 0:
             include_error(
                 node,
-                f"maximum total included bytes ({self._budget.max_total_include_bytes}) exceeded",
+                f"maximum total included bytes ({self.budget.max_total_include_bytes}) exceeded",
                 tag=tag,
             )
         active_byte_limits = tuple(
-            limit for limit in (self._budget.max_file_bytes, remaining_bytes) if limit is not None
+            limit for limit in (self.budget.max_file_bytes, remaining_bytes) if limit is not None
         )
         read_limit = min(active_byte_limits) if active_byte_limits else None
         try:
             with resolved.open_binary() as stream:
                 content = read_bounded(stream, None if read_limit is None else read_limit + 1)
-            if self._budget.max_file_bytes is not None and len(content) > self._budget.max_file_bytes:
+            if self.budget.max_file_bytes is not None and len(content) > self.budget.max_file_bytes:
                 include_error(
                     node,
                     f"include source {source_label} exceeds the per-file size limit "
-                    f"({self._budget.max_file_bytes} bytes)",
+                    f"({self.budget.max_file_bytes} bytes)",
                     tag=tag,
                 )
             if remaining_bytes is not None and len(content) > remaining_bytes:
                 include_error(
                     node,
-                    f"maximum total included bytes ({self._budget.max_total_include_bytes}) exceeded",
+                    f"maximum total included bytes ({self.budget.max_total_include_bytes}) exceeded",
                     tag=tag,
                 )
             self._budget.include_files += 1
@@ -1237,14 +1233,13 @@ def _load_composed_text(
 ) -> object:
     """Parse text with include behavior using already normalized filesystem state."""
     loader = configured_include_loader(yaml_loader, IncludeLoader)(
-        _NamedStringIO(text, source_name),
+        _ComposedStream(text, source_name, budget),
         current_file=source.path if isinstance(source, FileSource) else None,
         source=source,
         search_paths=search_paths,
         allowed_roots=allowed_roots,
         recursive_dispatch=recursive_dispatch,
         load_stack=load_stack,
-        budget=budget,
         include_resolver=include_resolver,
         yaml_loader=yaml_loader,
         format_registry=format_registry,
@@ -1560,7 +1555,7 @@ def _dispatch_stream(
     if source_ref is not None and source_ref not in stack:
         stack.append(source_ref)
     seeded_depth = len(stack) - int(source_ref is not None)
-    budget = _IncludeBudget.start(limits, seeded_depth, capture)
+    budget = _IncludeBudget(limits, current_depth=seeded_depth, capture=capture)
     resolver = include_resolver or FileSystemIncludeResolver()
     formats = (format_registry if format_registry is not None else FormatRegistry()).snapshot()
     result = _load_composed_text(

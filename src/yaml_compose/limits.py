@@ -1,7 +1,7 @@
 """Bounds for included files and the defaults used by new loaders.
 
 ``DEFAULT_INCLUDE_LIMITS`` is the documented baseline. The active process-wide
-value starts as a separate copy, which applications can inspect with
+value starts with that immutable profile, which applications can inspect with
 ``get_default_include_limits`` and replace with ``set_default_include_limits``.
 A top-level load captures one limits snapshot; changing the default does not
 change an existing loader.
@@ -9,7 +9,7 @@ change an existing loader.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 from ._unset import UNSET, UnsetType
 
@@ -33,9 +33,9 @@ _DEFAULT_MAX_FILE_BYTES = 8_388_608
 _DEFAULT_MAX_TOTAL_INCLUDE_BYTES = 67_108_864
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class IncludeLimits:
-    """Optional non-negative limits applied to files reached through include tags.
+    """Immutable, optional non-negative limits applied to files reached through include tags.
 
     The top-level YAML input is not byte-limited. Each new top-level load starts
     a fresh count. A non-negative integer enforces a bound; zero forbids any
@@ -91,23 +91,18 @@ class IncludeLimits:
                 raise ValueError("include limits must be non-negative integers or None")
 
 
-def _copy_limits(limits: IncludeLimits) -> IncludeLimits:
-    """Copy a profile into a validated snapshot."""
-    return IncludeLimits(**asdict(limits))
-
-
 DEFAULT_INCLUDE_LIMITS: IncludeLimits = IncludeLimits()
-_configured_default_limits = _copy_limits(DEFAULT_INCLUDE_LIMITS)
+_configured_default_limits = DEFAULT_INCLUDE_LIMITS
 
 
 def get_default_include_limits() -> IncludeLimits:
     """Return the active defaults for new top-level loads and loader instances.
 
-    The returned ``IncludeLimits`` is an independent copy. Use
+    The active profile is immutable. Use
     ``dataclasses.replace`` and ``set_default_include_limits`` to change active
     defaults.
     """
-    return _copy_limits(_configured_default_limits)
+    return _configured_default_limits
 
 
 def set_default_include_limits(limits: IncludeLimits) -> None:
@@ -123,7 +118,7 @@ def set_default_include_limits(limits: IncludeLimits) -> None:
     if type(limits) is not IncludeLimits:
         raise TypeError("limits must be an IncludeLimits instance")
     global _configured_default_limits
-    _configured_default_limits = _copy_limits(limits)
+    _configured_default_limits = limits
 
 
 def resolve_include_limits(
@@ -145,10 +140,12 @@ def resolve_include_limits(
     defaults = get_default_include_limits() if include_limits is UNSET else include_limits
     if not isinstance(defaults, IncludeLimits):
         raise TypeError("include_limits must be an IncludeLimits instance")
-    return IncludeLimits(
+    if all(value is UNSET for value in (max_include_depth, max_include_files, max_file_bytes, max_total_include_bytes)):
+        return defaults
+    return replace(
+        defaults,
         max_include_depth=_resolve_limit(max_include_depth, defaults.max_include_depth),
         max_include_files=_resolve_limit(max_include_files, defaults.max_include_files),
         max_file_bytes=_resolve_limit(max_file_bytes, defaults.max_file_bytes),
         max_total_include_bytes=_resolve_limit(max_total_include_bytes, defaults.max_total_include_bytes),
-        max_glob_steps=defaults.max_glob_steps,
     )

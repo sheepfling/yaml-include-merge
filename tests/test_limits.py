@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError, replace
 from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -87,7 +88,7 @@ def test_loader_effective_profile_tracks_individual_overrides(included_config: P
     assert loader.include_limits.max_include_files == 0
     with pytest.raises(yaml.YAMLError, match="maximum include count"):
         loader.load_file(included_config)
-    loader.include_limits.max_include_files = 1
+    loader = YamlConfigLoader(include_limits=replace(loader.include_limits, max_include_files=1))
     assert loader.load_file(included_config) == {"value": 1}
     assert profile.max_include_files == 0
 
@@ -113,11 +114,11 @@ def test_invalid_limit_fields_are_rejected(field: str, invalid: object) -> None:
 @pytest.mark.parametrize(
     "field", ["max_include_depth", "max_include_files", "max_file_bytes", "max_total_include_bytes"]
 )
-def test_mutated_profile_cannot_introduce_unset_into_a_load(field: str) -> None:
+def test_loader_profile_rejects_mutation(field: str) -> None:
     loader = YamlConfigLoader()
-    setattr(loader.include_limits, field, UNSET)
-    with pytest.raises(ValueError, match="limit"):
-        loader.load_stream(StringIO("value: 1\n"))
+    with pytest.raises(FrozenInstanceError):
+        setattr(loader.include_limits, field, UNSET)
+    assert loader.load_stream(StringIO("value: 1\n")) == {"value": 1}
 
 
 def test_zero_profiles_remain_valid_and_enforced(included_config: Path) -> None:
@@ -137,7 +138,7 @@ def test_shared_profile_has_no_per_load_counter_state() -> None:
         loader = YamlConfigLoader(include_resolver=resolver, allowed_roots=[root], include_limits=profile)
         for _ in range(2):
             assert loader.load_include(StringIO("!include ./base.yaml\n"), source=source) == expected_data
-        assert loader.include_limits == profile
+        assert loader.include_limits is profile
     assert profile.max_include_files == 1
 
 

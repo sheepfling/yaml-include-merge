@@ -4,7 +4,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, field
 from os import PathLike
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, TypedDict, cast
 
 import yaml
 from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
@@ -49,7 +49,7 @@ class DeepMerge:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class _Source(Mapping[str, str]):
-    """Preserve the explicit mapping spelling without retaining caller-owned data."""
+    """Keep source lookup and equality compatible with the public mapping input."""
 
     kind: Literal["path", "glob"]
     value: str
@@ -130,7 +130,9 @@ class IncludeText:
     lines: LineRange | None = field(default=None, kw_only=True)
 
     # A generated initializer would require LineRange from callers or expose a weaker lines type.
-    def __init__(self, path: str, *, encoding: str | None = None, lines: Mapping[str, int] | None = None) -> None:
+    def __init__(
+        self, path: str, *, encoding: str | None = None, lines: LineRange | Mapping[str, int] | None = None
+    ) -> None:
         """Capture a validated range while accepting existing mapping inputs."""
         validate_writer_path(path)
         if encoding is not None:
@@ -242,8 +244,22 @@ def _represent_include_table(dumper: _ComposeDumper, value: IncludeTable) -> Sca
     return ScalarNode(INCLUDE_TABLE_TAG, dumper.paths.render(value.path))
 
 
+class _LineRangeData(TypedDict, total=False):
+    start: int
+    end: int
+
+
+def _serialize_line_range(value: LineRange) -> _LineRangeData:
+    data: _LineRangeData = {}
+    if value.start is not None:
+        data["start"] = value.start
+    if value.end is not None:
+        data["end"] = value.end
+    return data
+
+
 def _represent_text(dumper: _ComposeDumper, value: IncludeText) -> Node:
-    lines = None if value.lines is None else dict(value.lines)
+    lines = None if value.lines is None else _serialize_line_range(value.lines)
     return _represent_options(dumper, INCLUDE_TEXT_TAG, value.path, encoding=value.encoding, lines=lines)
 
 

@@ -95,6 +95,10 @@ with repeated aliases can yield a large expanded query input, and selecting the 
 many times can yield a large result even when the source fits its byte budget.
 
 Use `include_limits` for file count, source bytes and include depth.
+The profile is immutable. To adjust one bound, pass
+`dataclasses.replace(limits, max_include_files=100)` to a new loader. Changing the process
+default affects future loaders. Existing loaders retain their profile and reset counters on each load.
+
 Use `jsonpath_limits` for query size, input size and depth, match count and result size.
 Exceeding a limit fails the selection without returning partial results.
 

@@ -232,10 +232,10 @@ def test_invalid_glob_step_profiles_are_rejected(invalid: object) -> None:
         IncludeLimits(max_glob_steps=invalid)  # pyright: ignore[reportArgumentType]
 
 
-def test_glob_profile_is_snapshotted_and_mutable_like_existing_limits() -> None:
+def test_glob_limit_survives_an_unrelated_override() -> None:
     profile = IncludeLimits(max_glob_steps=10)
-    loader = YamlConfigLoader(include_limits=profile)
-    profile.max_glob_steps = 20
+    loader = YamlConfigLoader(include_limits=profile, max_include_depth=2)
+    assert loader.include_limits.max_include_depth == 2
     assert loader.include_limits.max_glob_steps == 10
 
 
