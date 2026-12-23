@@ -67,7 +67,7 @@ from .tags import (
     REPLACE_TAG,
     SPREAD_TAG,
 )
-from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, WriterPathMode, dump, dump_all
+from .writer import DeepMerge, Include, IncludeRaw, IncludeTable, IncludeText, LineRange, WriterPathMode, dump, dump_all
 
 __all__ = (
     "COMPOSE_LOADER_TAG",
@@ -114,6 +114,7 @@ __all__ = (
     "IncludeText",
     "IniAdapter",
     "JsonPathLimits",
+    "LineRange",
     "MemoryIncludeResolver",
     "MemoryRoot",
     "MemorySource",

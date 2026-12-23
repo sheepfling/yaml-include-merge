@@ -10,7 +10,9 @@ the dataclasses below represent its already-validated normalized output.
 from __future__ import annotations
 
 import codecs
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from io import StringIO
 from typing import Literal, get_args
 
 from yaml import MappingNode, Node, ScalarNode, SequenceNode
@@ -39,6 +41,58 @@ _DOCUMENT_MODES: tuple[str, ...] = get_args(_DocumentMode)
 _SELECTOR_OPTIONS: frozenset[_OptionName] = frozenset(("json_pointer", "json_path"))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+class LineRange(Mapping[str, int]):
+    """One-based inclusive text range. Omit either bound to read to that edge."""
+
+    start: int | None = None
+    end: int | None = None
+
+    def __post_init__(self) -> None:
+        """Reject invalid bounds before reading or writing a manifest."""
+        for name, bound in (("start", self.start), ("end", self.end)):
+            if bound is not None and (type(bound) is not int or bound < 1):
+                raise ValueError(f"lines.{name} must be a positive integer")
+        if self.end is not None and self.start is not None and self.end < self.start:
+            raise ValueError("lines.end must be greater than or equal to lines.start")
+
+    def __iter__(self) -> Iterator[str]:
+        """Preserve the supplied keys for mapping consumers and YAML output."""
+        if self.start is not None:
+            yield "start"
+        if self.end is not None:
+            yield "end"
+
+    def __len__(self) -> int:
+        """Count explicit bounds."""
+        return int(self.start is not None) + int(self.end is not None)
+
+    def __getitem__(self, key: str) -> int:
+        """Return an explicitly supplied bound."""
+        if key == "start" and self.start is not None:
+            return self.start
+        if key == "end" and self.end is not None:
+            return self.end
+        raise KeyError(key)
+
+    def select(self, text: str) -> str:
+        """Select physical lines while retaining CR, LF and CRLF terminators."""
+        with StringIO(text, newline="") as stream:
+            return "".join(stream.readlines()[(self.start or 1) - 1 : self.end])
+
+
+def validate_text_encoding(encoding: object) -> None:
+    """Require a text codec without running a binary transform."""
+    if not isinstance(encoding, str) or not encoding:
+        raise ValueError("encoding must be a non-empty string")
+    try:
+        codec = codecs.lookup(encoding)
+    except (LookupError, TypeError, UnicodeError) as exc:
+        raise ValueError(f"encoding {encoding!r} is not a supported text encoding") from exc
+    if not getattr(codec, "_is_text_encoding", True):
+        raise ValueError(f"encoding {encoding!r} is not a supported text encoding")
+
+
 @dataclass(frozen=True, slots=True)
 class IncludeSpec:
     """Normalized options for one literal source path and explicit selection."""
@@ -47,9 +101,7 @@ class IncludeSpec:
     json_pointer: str | None = None
     json_path: str | None = None
     encoding: str = "utf-8"
-    line_start: int = 1
-    line_end: int | None = None
-    select_lines: bool = False
+    lines: LineRange | None = None
     offset: int = 0
     length: int | None = None
     all_documents: bool = False
@@ -82,17 +134,21 @@ def _string(node: Node, *, name: str, empty: bool = False) -> str:
     return node.value
 
 
-def _integer(node: Node, *, name: str, minimum: int) -> int:
-    """Accept YAML integers, but never booleans or implicitly coerced strings."""
-    requirement = "positive" if minimum == 1 else "non-negative"
+def _integer(node: Node, *, name: str) -> int:
+    """Decode a YAML integer without coercing strings or booleans."""
     if not isinstance(node, ScalarNode) or node.tag != "tag:yaml.org,2002:int":
-        raise ValueError(f"{name} must be a {requirement} integer")
+        raise ValueError(f"{name} must be an integer")
     try:
-        value = SafeConstructor().construct_yaml_int(node)
+        return SafeConstructor().construct_yaml_int(node)
     except (ValueError, IndexError) as exc:
-        raise ValueError(f"{name} must be a {requirement} integer") from exc
-    if value < minimum:
-        raise ValueError(f"{name} must be a {requirement} integer")
+        raise ValueError(f"{name} must be an integer") from exc
+
+
+def _byte_count(node: Node, *, name: str) -> int:
+    """Read a non-negative byte offset or length."""
+    value = _integer(node, name=name)
+    if value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
     return value
 
 
@@ -140,28 +196,21 @@ def parse_include_spec(node: Node, *, tag: str) -> IncludeSpec:
     all_documents = _all_documents(options) if tag == INCLUDE_TAG else False
 
     if tag == INCLUDE_RAW_TAG:
-        offset = _integer(options["offset"], name="offset", minimum=0) if "offset" in options else 0
-        length = _integer(options["length"], name="length", minimum=0) if "length" in options else None
+        offset = _byte_count(options["offset"], name="offset") if "offset" in options else 0
+        length = _byte_count(options["length"], name="length") if "length" in options else None
         return IncludeSpec(path, offset=offset, length=length)
 
     if tag == INCLUDE_TEXT_TAG:
         encoding = _string(options["encoding"], name="encoding") if "encoding" in options else "utf-8"
-        try:
-            codec = codecs.lookup(encoding)
-            # Use the same registry distinction as bytes.decode, without
-            # executing a binary transform merely to validate its name.
-            if not getattr(codec, "_is_text_encoding", True):
-                raise ValueError(f"encoding {encoding!r} is not a supported text encoding")
-        except (LookupError, TypeError, UnicodeError) as exc:
-            raise ValueError(f"encoding {encoding!r} is not a supported text encoding") from exc
-        start, end = 1, None
+        validate_text_encoding(encoding)
+        bounds = None
         if "lines" in options:
             lines = _mapping(options["lines"], name="lines", allowed=frozenset(("start", "end")))
-            start = _integer(lines["start"], name="lines.start", minimum=1) if "start" in lines else 1
-            end = _integer(lines["end"], name="lines.end", minimum=1) if "end" in lines else None
-            if end is not None and end < start:
-                raise ValueError("lines.end must be greater than or equal to lines.start")
-        return IncludeSpec(path, encoding=encoding, line_start=start, line_end=end, select_lines="lines" in options)
+            bounds = LineRange(
+                start=_integer(lines["start"], name="lines.start") if "start" in lines else None,
+                end=_integer(lines["end"], name="lines.end") if "end" in lines else None,
+            )
+        return IncludeSpec(path, encoding=encoding, lines=bounds)
 
     selectors = _json_selectors(options)
     return IncludeSpec(

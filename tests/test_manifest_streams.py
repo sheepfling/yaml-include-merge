@@ -1,5 +1,6 @@
 """Round trips between the manifest writer and both document modes."""
 
+from dataclasses import FrozenInstanceError
 from io import StringIO
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from yaml_compose import (
     IncludeRaw,
     IncludeTable,
     IncludeText,
+    LineRange,
     YamlConfigLoader,
     dump,
     dump_all,
@@ -103,8 +105,6 @@ def test_document_boundaries(header: str) -> None:
         Include(sources=[{"glob": "*", "path": "a"}]),
         IncludeRaw("a", offset=-1),
         IncludeRaw("a", length=True),
-        IncludeText("a", lines={"start": 2, "end": 1}),
-        IncludeText("a", encoding="hex"),
     ],
 )
 def test_invalid_later_marker_preserves_file(tmp_path: Path, marker: object) -> None:
@@ -132,3 +132,41 @@ def test_manifest_stream_example() -> None:
 def test_reject_nonlocal_sources(name: str) -> None:
     with pytest.raises(ValueError):
         Include(name)
+
+
+@pytest.mark.parametrize("lines", [{"start": 0}, {"end": -1}, {"start": True}, {"start": 2, "end": 1}, {"step": 2}])
+def test_text_marker_rejects_invalid_lines_at_construction(lines: dict[str, int]) -> None:
+    with pytest.raises(ValueError, match="lines"):
+        IncludeText("notes", lines=lines)
+
+
+@pytest.mark.parametrize("encoding", ["", "hex", "not-a-real-encoding"])
+def test_text_marker_rejects_invalid_codec_at_construction(encoding: str) -> None:
+    with pytest.raises(ValueError, match="encoding"):
+        IncludeText("notes", encoding=encoding)
+
+
+def test_text_marker_freezes_legacy_input(tmp_path: Path) -> None:
+    bounds = {"start": 2, "end": 3}
+    marker = IncludeText("notes", lines=bounds)
+    bounds["start"] = 4
+    assert marker.lines == {"start": 2, "end": 3}
+    assert marker.lines is not None
+    assert marker.lines.start == 2
+    assert marker == IncludeText("notes", lines=LineRange(start=2, end=3))
+    with pytest.raises(FrozenInstanceError):
+        marker.lines.start = 0  # pyright: ignore[reportAttributeAccessIssue]
+    (tmp_path / "notes").write_bytes(b"one\r\ntwo\rthree\nfour")
+    manifest = tmp_path / "main.yaml"
+    dump_all(
+        [marker, IncludeText("notes", lines=LineRange(end=1)), IncludeText("notes", lines=LineRange(start=4))], manifest
+    )
+    assert load_yaml_file_all(manifest) == ["two\rthree\n", "one\r\n", "four"]
+
+
+def test_line_range_preserves_omitted_bounds() -> None:
+    assert dict(LineRange()) == {}
+    assert dict(LineRange(start=1)) == {"start": 1}
+    assert dict(LineRange(end=2)) == {"end": 2}
+    with pytest.raises(KeyError):
+        _ = LineRange()["start"]

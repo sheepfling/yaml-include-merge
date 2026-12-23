@@ -804,9 +804,8 @@ class IncludeLoader(SafeLoader):
             content = self._read_include_source(node, resolved, source_label, tag=INCLUDE_TEXT_TAG)
             encoding = spec.encoding
             text = content.decode(encoding)
-            if spec.select_lines:
-                with StringIO(text, newline="") as stream:
-                    text = "".join(stream.readlines()[spec.line_start - 1 : spec.line_end])
+            if spec.lines is not None:
+                text = spec.lines.select(text)
             return cast(str, self._remember_include_result(node, text, route, spec=spec))
         except (UnicodeError, LookupError, TypeError) as exc:
             try:

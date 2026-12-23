@@ -1,16 +1,16 @@
 """Write YAML documents with explicit yaml-compose includes."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, field
 from os import PathLike
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import yaml
 from yaml import MappingNode, Node, SafeDumper, ScalarNode, SequenceNode
 from yaml.resolver import BaseResolver
 
-from ._include_specs import parse_include_spec, parse_many_include_spec
+from ._include_specs import LineRange, parse_include_spec, parse_many_include_spec, validate_text_encoding
 from ._writer_paths import WriterPathMode, WriterPaths, validate_writer_path
 from .tags import (
     COMPOSE_LOADER_TAG,
@@ -23,7 +23,17 @@ from .tags import (
     LOADER_DIRECTIVE,
 )
 
-__all__ = ("DeepMerge", "Include", "IncludeRaw", "IncludeTable", "IncludeText", "WriterPathMode", "dump", "dump_all")
+__all__ = (
+    "DeepMerge",
+    "Include",
+    "IncludeRaw",
+    "IncludeTable",
+    "IncludeText",
+    "LineRange",
+    "WriterPathMode",
+    "dump",
+    "dump_all",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,18 +73,37 @@ class IncludeTable:
         validate_writer_path(self.path)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class IncludeText:
     """Include decoded text with optional one-based inclusive line bounds."""
 
     path: str
-    _: KW_ONLY
-    encoding: str | None = None
-    lines: Mapping[str, int] | None = None
+    encoding: str | None = field(default=None, kw_only=True)
+    lines: LineRange | None = field(default=None, kw_only=True)
 
-    def __post_init__(self) -> None:
-        """Require a local path."""
-        validate_writer_path(self.path)
+    def __init__(self, path: str, *, encoding: str | None = None, lines: Mapping[str, int] | None = None) -> None:
+        """Capture a validated range while accepting existing mapping inputs."""
+        validate_writer_path(path)
+        if encoding is not None:
+            validate_text_encoding(encoding)
+        object.__setattr__(self, "path", path)
+        object.__setattr__(self, "encoding", encoding)
+        object.__setattr__(self, "lines", _line_range(lines))
+
+
+def _line_range(value: object) -> LineRange | None:
+    """Snapshot the legacy mapping form without treating explicit nulls as omitted."""
+    if value is None or isinstance(value, LineRange):
+        return value
+    if not isinstance(value, Mapping):
+        raise ValueError("lines must be a mapping")
+    bounds = dict(cast(Mapping[str, int | None], value))
+    for key, bound in bounds.items():
+        if key not in ("start", "end"):
+            raise ValueError(f"unknown lines option {key!r}")
+        if bound is None:
+            raise ValueError(f"lines.{key} must be a positive integer")
+    return LineRange(start=bounds.get("start"), end=bounds.get("end"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,12 +161,12 @@ def _represent_options(dumper: _ComposeDumper, tag: str, path: str | None, **opt
     if path is not None and len(fields) == 1:
         return ScalarNode(tag, path)
 
-    # Validate the exact nodes that will be emitted with the reader's inert grammar.
+    # IncludeText already owns an immutable, validated range and encoding.
     node: MappingNode = dumper.represent_mapping(tag, fields)
     if "sources" in fields:
         for source in parse_many_include_spec(node).sources:
             source.node.value = dumper.paths.render(source.path, glob=source.glob)
-    else:
+    elif tag != INCLUDE_TEXT_TAG:
         parse_include_spec(node, tag=tag)
     return node
 

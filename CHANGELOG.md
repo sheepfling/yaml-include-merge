@@ -1,11 +1,14 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-23)
 
 - Construct `IncludeLoader` with `budget=IncludeLimits(...)` or omit it to use the active defaults.
   Nested includes share counters for each load. The `budget` property returns a settings snapshot.
 - Remove the unused private `_budget` keyword from `load_yaml_dispatch`. Use `include_limits`
   to configure a load.
+- Use `LineRange(start=2, end=4)` with `IncludeText` for one-based, inclusive lines.
+  Existing mappings still work. The marker snapshots the bounds and rejects invalid ranges
+  and unsupported text encodings at construction, before `dump`.
 
 ## 0.1.2 (2026-12-22)
 

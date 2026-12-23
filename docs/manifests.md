@@ -50,16 +50,20 @@ Use the same option names as in YAML. Pass one path or a sequence of sources to
 `Include`. Line numbers start at one and include both endpoints. Byte offsets start at zero.
 
 ```python
-from yaml_compose import Include, IncludeRaw, IncludeText, dump
+from yaml_compose import Include, IncludeRaw, IncludeText, LineRange, dump
 
 dump({
     "service": Include("config.yaml", json_pointer="/services/api"),
     "ports": Include("config.yaml", json_path="$.services[*].port"),
     "profiles": Include(sources=["base.yaml", {"glob": "sites/*.yaml"}], json_pointer="/settings"),
-    "notes": IncludeText("notes.txt", encoding="utf-8", lines={"start": 2, "end": 4}),
+    "notes": IncludeText("notes.txt", encoding="utf-8", lines=LineRange(start=2, end=4)),
     "prefix": IncludeRaw("data.bin", offset=0, length=16),
 }, "manifest.yaml")
 ```
+
+In 0.1.3, `IncludeText` checks the encoding and line bounds at construction.
+You can omit either bound. Existing calls such as `lines={"start": 2}` still work.
+The marker copies those bounds into an immutable `LineRange`.
 
 The writer validates option structure before opening the destination. The loader resolves
 references and evaluates queries at read time. Loading returns resolved data, so dumping that
