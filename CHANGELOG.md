@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.3 (2026-12-23)
+## 0.1.3 (2026-12-24)
 
 Use the new [text selection example](examples/select_lines.py) to try both migration changes.
 
