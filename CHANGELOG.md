@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.4 (unreleased)
+## 0.1.4
 
 - Clarify how YAML mapping keys relate to merged values, how include roots are deduplicated
   and when repeated sources are preserved. Loading and writing behavior is unchanged.
