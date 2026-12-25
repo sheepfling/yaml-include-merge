@@ -14,7 +14,7 @@ from yaml_compose import (
 
 
 def load_example() -> dict[Hashable, object]:
-    """Resolve a layered YAML document entirely from an in-memory namespace."""
+    """Map the service key to its merged base and production settings from the in-memory namespace."""
     root = MemoryRoot("demo-config")
     resolver = MemoryIncludeResolver(
         root,

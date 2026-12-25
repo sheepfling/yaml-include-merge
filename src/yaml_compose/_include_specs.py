@@ -96,7 +96,7 @@ class IncludeSpec:
 def _mapping(
     node: Node, *, name: str, allowed: frozenset[_OptionName], tagged: bool = False
 ) -> dict[_OptionName, Node]:
-    """Read option nodes without evaluating YAML tags, merges, or expressions."""
+    """Map each supplied option name to its raw YAML value node without evaluating tags, merges or expressions."""
     if not isinstance(node, MappingNode) or (not tagged and node.tag != BaseResolver.DEFAULT_MAPPING_TAG):
         raise ValueError(f"{name} must be a mapping")
     result: dict[_OptionName, Node] = {}

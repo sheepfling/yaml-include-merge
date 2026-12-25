@@ -86,11 +86,12 @@ def merge_mappings(
     *,
     deep: bool,
 ) -> YamlDict:
-    """Apply local overrides, optionally recursing into inherited mappings."""
+    """Map surviving YAML keys to their effective values after applying local overrides and deletions."""
     active: set[tuple[int, int]] = set()
 
     # opaque-boundary: PyYAML values may contain arbitrary nested mappings.
     def merge(left: Mapping[Hashable, object], right: Mapping[Hashable, object]) -> YamlDict:
+        """Map surviving keys to their merged values, applying right-hand overrides and deletions."""
         pair = (id(left), id(right))
         if pair in active:
             raise YamlIncludeError("cyclic YAML aliases are not supported during mapping overlays")

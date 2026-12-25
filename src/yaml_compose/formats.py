@@ -152,7 +152,7 @@ class FormatSelection:
 
 
 def _unique_json_object(pairs: Iterable[tuple[str, object]]) -> dict[str, object]:
-    """Construct a JSON object while rejecting duplicate keys."""
+    """Map unique JSON member names to decoded values in input order, rejecting duplicate keys."""
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
