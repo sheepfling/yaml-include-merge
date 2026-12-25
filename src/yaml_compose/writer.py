@@ -83,6 +83,7 @@ def _source(entry: object) -> str | _Source:
 
 
 def _sources(entries: object) -> tuple[str | _Source, ...]:
+    """Return validated source paths and source specifications in input order, preserving duplicates."""
     if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)) or not entries:
         raise ValueError("sources must be a non-empty sequence of entries")
     return tuple(_source(entry) for entry in cast(Sequence[object], entries))

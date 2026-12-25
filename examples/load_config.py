@@ -7,7 +7,7 @@ from yaml_compose import load_yaml_file
 
 
 def load_examples() -> dict[str, object]:
-    """Return each simple example's composed value for display or verification."""
+    """Map each example name to its composed configuration value."""
     examples = Path(__file__).parent
     return {
         "quickstart": load_yaml_file(examples / "quickstart" / "production.yaml"),

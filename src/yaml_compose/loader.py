@@ -251,6 +251,7 @@ def get_yaml_directives(path_or_file: str | os.PathLike[str] | TextIO) -> list[Y
 def _normalize_roots(
     paths: Iterable[Path | IncludeRoot],
 ) -> tuple[IncludeRoot, ...]:
+    """Return unique include roots in first-seen order after resolving filesystem paths."""
     normalized: list[IncludeRoot] = []
     for value in paths:
         if isinstance(value, MemoryRoot):
@@ -1039,7 +1040,7 @@ class IncludeLoader(SafeLoader):
         return records
 
     def construct_mapping(self, node: MappingNode, deep: bool = False) -> YamlDict:
-        """Apply one shallow ``<<`` or deep ``<<<`` mapping underlay.
+        """Map YAML keys to their effective values after a shallow ``<<`` or deep ``<<<`` underlay.
 
         Explicit values override the underlay. Under ``<<<``, two mapping values
         merge recursively unless the local value has ``!replace``. Under ``<<``,

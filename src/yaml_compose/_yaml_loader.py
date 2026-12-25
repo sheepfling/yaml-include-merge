@@ -89,7 +89,7 @@ class UniqueKeySafeLoader(SafeLoader):
 
     # opaque-boundary: PyYAML mappings can contain arbitrary hashable keys and values.
     def construct_mapping(self, node: MappingNode, deep: bool = False) -> YamlDict:
-        """Construct a mapping after checking its explicit keys."""
+        """Map constructed YAML keys to their loaded values after checking for duplicate explicit keys."""
         seen: set[Hashable] = set()
         for key_node, _ in node.value:
             if self._is_merge_key(key_node):

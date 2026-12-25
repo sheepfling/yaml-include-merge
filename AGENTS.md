@@ -105,6 +105,22 @@ Preserve structured diagnostics and chained causes. Keep diagnostic data stable 
   Treat environment names, defaults, precedence, requiredness, parsing and observable state lifetime
   as contracts when supported. Call out breaking changes explicitly.
 
+### Structured return values
+
+Document structured returns in the docstring of every public function, method and private helper.
+Explain what callers receive in domain terms. Repeating the annotation is insufficient.
+
+- For mappings, describe what each key identifies and what its value represents. Explain missing keys
+  and empty results when callers need to distinguish them.
+- For collections, describe the elements and any guarantees about order, duplicates or uniqueness.
+  State units, index origins and the meanings of sentinel values where applicable.
+- Prefer a `NamedTuple` when a fixed tuple has distinct fields and callers rely on unpacking.
+  For positional contracts, document each position in order. Preserve existing public contracts.
+
+During review, check that a caller can interpret the result without reading the implementation.
+The pytest check in `tests/test_return_docs.py` catches missing docstrings on common collection returns.
+Reviewers check the meaning of the prose and any return types the check does not recognize.
+
 ## 11. Review checklist
 
 - Check public imports, annotations, dependency direction, invalid inputs and reader/writer round trips.
