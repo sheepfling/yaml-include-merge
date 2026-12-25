@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4 (unreleased)
+
+- Clarify how YAML mapping keys relate to merged values, how include roots are deduplicated
+  and when repeated sources are preserved. Loading and writing behavior is unchanged.
+- Add a check for missing docstrings on functions that return common collection types,
+  including private helpers.
+
 ## 0.1.3 (2026-12-24)
 
 Use the new [text selection example](examples/select_lines.py) to try both migration changes.
